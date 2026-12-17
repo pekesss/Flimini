@@ -26,8 +26,8 @@ import {
   FolderOutput,
   FolderPlus,
   Heart,
-  HelpCircle,
   LayoutGrid,
+  Loader2,
   Maximize2,
   Minimize2,
   Moon,
@@ -96,6 +96,7 @@ interface WorkbenchProps {
   onOpenPalette?: () => void;
   onRegisterCommands?: (cmds: PaletteCommand[]) => void;
   onRollUpdated: () => void;
+  externalModalOpen?: boolean;
 }
 
 type FilterKey = "all" | "picked" | "rejected" | "unflagged";
@@ -140,7 +141,7 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
     title: "调色与几何",
     items: [
       { key: "E", desc: "打开 / 收起右侧调色与几何面板" },
-      { key: "Y", desc: "同图前后对比（拉帘分屏 / 左右双图）" },
+      { key: "Y", desc: "原图前后对比（拉帘分屏 / 左右双图）" },
       { key: "\\", desc: "按住瞬间对比未编辑原片（Before）" },
       { key: "L / R", desc: "逆时针 / 顺时针旋转 90°" },
       { key: "Ctrl + Z", desc: "撤销（+Shift 重做）" },
@@ -166,6 +167,7 @@ export default function Workbench({
   onOpenPalette,
   onRegisterCommands,
   onRollUpdated,
+  externalModalOpen = false,
 }: WorkbenchProps) {
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -285,6 +287,8 @@ export default function Workbench({
   const frameRef = useRef<HTMLDivElement | null>(null);
   const lastStageWheelRef = useRef<number>(0);
   const requestedPreviewIds = useRef<Set<string>>(new Set());
+  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
+  const [previewRetryTick, setPreviewRetryTick] = useState(0);
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -557,6 +561,17 @@ export default function Workbench({
     []
   );
 
+  const retryPreview = useCallback((photoId: string) => {
+    requestedPreviewIds.current.delete(photoId);
+    setPreviewErrors((prev) => {
+      if (!(photoId in prev)) return prev;
+      const next = { ...prev };
+      delete next[photoId];
+      return next;
+    });
+    setPreviewRetryTick((v) => v + 1);
+  }, []);
+
   useEffect(() => {
     if (!activePhoto) return;
 
@@ -573,9 +588,16 @@ export default function Workbench({
                 item.id === p.id ? { ...item, previewPath: cachedPath } : item
               )
             );
+            setPreviewErrors((prev) => {
+              if (!(p.id in prev)) return prev;
+              const next = { ...prev };
+              delete next[p.id];
+              return next;
+            });
           })
-          .catch(() => {
+          .catch((err) => {
             requestedPreviewIds.current.delete(p.id);
+            setPreviewErrors((prev) => ({ ...prev, [p.id]: String(err) }));
           });
       }
     };
@@ -593,7 +615,7 @@ export default function Workbench({
     }, 150);
 
     return () => window.clearTimeout(timer);
-  }, [activePhoto, activeIndex, filteredPhotos]);
+  }, [activePhoto, activeIndex, filteredPhotos, previewRetryTick]);
 
   const applyPhotoPatch = useCallback(
     async (
@@ -903,16 +925,30 @@ export default function Workbench({
           nextRotation: number;
           confidence: number;
         }[];
+        failedCount: number;
+        failures: { photoId: string; fileName: string; error: string }[];
       }>("auto_orient_roll", { rollId: roll.id });
       await loadPhotos();
       onRollUpdated();
+      const skippedNote =
+        res.failedCount > 0
+          ? `；跳过 ${res.failedCount} 张无法读取的照片（${res.failures[0]?.fileName ?? "未知文件"}：${
+              res.failures[0]?.error ?? "未知错误"
+            }）`
+          : "";
       if (res.rotatedCount > 0) {
         setOrientBanner({
-          message: `离线智能扶正完成：已自动转正 ${res.rotatedCount} / ${res.scanned} 张照片`,
+          message: `离线智能扶正完成：已自动转正 ${res.rotatedCount} / ${res.scanned} 张照片${skippedNote}`,
           undoItems: res.changes.map((c) => ({
             photoId: c.photoId,
             rotation: c.prevRotation,
           })),
+        });
+      } else if (res.failedCount >= res.scanned && res.scanned > 0) {
+        setOrientBanner({ message: `智能扶正未能检测任何照片${skippedNote}` });
+      } else if (res.failedCount > 0) {
+        setOrientBanner({
+          message: `已检测 ${res.scanned - res.failedCount} 张，方向均正确${skippedNote}`,
         });
       } else {
         setOrientBanner({
@@ -986,6 +1022,7 @@ export default function Workbench({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (slideshowOpen) return;
+      if (externalModalOpen) return;
       if (
         showExport ||
         showQuickSort ||
@@ -1216,6 +1253,7 @@ export default function Workbench({
     showEditRoll,
     collectionPickerIds,
     slideshowOpen,
+    externalModalOpen,
   ]);
 
   const comparePhotos = useMemo(() => {
@@ -1278,7 +1316,7 @@ export default function Workbench({
       {
         id: "wb-toggle-left",
         group: "布局",
-        label: leftBarOpen ? "收起左侧胶卷目录" : "展开左侧胶卷目录",
+        label: leftBarOpen ? "收起左侧项目目录" : "展开左侧项目目录",
         shortcut: "Ctrl+B",
         keywords: "sidebar left rolls panel",
         run: () => setLeftBarOpen((v) => !v),
@@ -1375,8 +1413,8 @@ export default function Workbench({
         },
         {
           id: "wb-edit-roll",
-          group: "胶卷",
-          label: "编辑当前胶卷档案信息",
+          group: "项目",
+          label: "编辑当前项目档案信息",
           keywords: "rename film camera lens meta",
           run: () => setShowEditRoll(true),
         }
@@ -1484,8 +1522,12 @@ export default function Workbench({
 
           <div className="flex items-center gap-1.5">
             {cacheProgress && (
-              <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 tabular-nums text-[10.5px] text-[var(--text-secondary)]">
-                缓存 {cacheProgress.done}/{cacheProgress.total}
+              <span
+                title="正在后台生成缩略图缓存，不影响继续操作"
+                className="flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 tabular-nums text-[10.5px] text-[var(--text-secondary)]"
+              >
+                <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.8} />
+                预热 {cacheProgress.done}/{cacheProgress.total}
               </span>
             )}
 
@@ -1566,7 +1608,7 @@ export default function Workbench({
               <button
                 type="button"
                 onClick={() => setLeftBarOpen((v) => !v)}
-                title={leftBarOpen ? "收起左侧胶卷目录 (Ctrl+B)" : "展开左侧胶卷目录 (Ctrl+B)"}
+                title={leftBarOpen ? "收起左侧项目目录 (Ctrl+B)" : "展开左侧项目目录 (Ctrl+B)"}
                 className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
                   leftBarOpen
                     ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
@@ -1613,7 +1655,7 @@ export default function Workbench({
                   setExportMenuOpen(false);
                   setMoreMenuOpen((v) => !v);
                 }}
-                title="更多工具与视图（扶正 / 幻灯片 / 熄灯 / 归档 / 快捷键）"
+                title="更多工具与视图（扶正 / 幻灯片 / 熄灯 / 面板布局 / 归档 / 快捷键）"
                 className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
                   moreMenuOpen || lightsOut
                     ? "border-[var(--border-strong)] bg-[var(--active-bg)] text-[var(--text-primary)]"
@@ -1629,7 +1671,7 @@ export default function Workbench({
                     onClick={() => setMoreMenuOpen(false)}
                     className="fixed inset-0 z-40"
                   />
-                  <div className="absolute right-0 top-9 z-50 w-52 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
+                  <div className="absolute right-0 top-9 z-50 w-60 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
                     {!collection && (
                       <button
                         type="button"
@@ -1745,7 +1787,7 @@ export default function Workbench({
                       className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
                     >
                       <span className="flex items-center gap-2">
-                        <HelpCircle className="h-3.5 w-3.5 text-[#8E8E93]" />
+                        <Command className="h-3.5 w-3.5 text-[#8E8E93]" />
                         快捷键速查
                       </span>
                       <span className="font-mono text-[10px] text-[#8E8E93]">?</span>
@@ -2144,7 +2186,7 @@ export default function Workbench({
         )}
 
         {loading ? (
-          <div className="text-[13px] text-[#8E8E93]">正在加载胶卷底片...</div>
+          <div className="text-[13px] text-[#8E8E93]">正在加载项目照片...</div>
         ) : filteredPhotos.length === 0 ? (
           <div className="flex flex-col items-center gap-3 text-center">
             <p className="text-[14px] text-[var(--text-secondary)]">
@@ -2193,10 +2235,10 @@ export default function Workbench({
             style={compareLoupe.active ? { cursor: BLACK_ARROW_CURSOR } : undefined}
             className="relative flex h-full w-full flex-col gap-2"
           >
-            <div className="flex shrink-0 items-center justify-between px-1 text-[11px] text-[var(--text-muted)]">
-              <span>并排对比 {comparePhotos.length} 张 · 长按左键同步放大检视合焦（滚轮调倍率）</span>
-              <span className="font-mono text-[#E8A849]/85">
-                {compareLoupe.active ? `同步放大 ${loupeZoom.toFixed(1)}×` : "SYNC LOUPE READY"}
+            <div className="flex shrink-0 items-center justify-between px-1 text-[12px] text-[var(--text-secondary)]">
+              <span>并排对比 {comparePhotos.length} 张 · 长按左键同步放大检视合焦（滚轮调倍率） · Esc 退出对比</span>
+              <span className="font-mono text-[#E8A849]/90">
+                {compareLoupe.active ? `同步放大 ${loupeZoom.toFixed(1)}×` : "按住左键同步放大"}
               </span>
             </div>
             <div
@@ -2239,7 +2281,9 @@ export default function Workbench({
                       updateComparePointer(e);
                     }}
                     className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#161619] p-3 transition ${
-                      isSelected ? "border-[#0A84FF]" : "border-white/[0.08]"
+                      isSelected
+                        ? "border-[#0A84FF] ring-2 ring-[#0A84FF]/35"
+                        : "border-white/[0.08]"
                     }`}
                   >
                     {src ? (
@@ -2314,7 +2358,7 @@ export default function Workbench({
                     {comparePhotos.length > 1 && (
                       <button
                         type="button"
-                        title="移出对比（淘汰此张，保留其余候选）"
+                        title="仅移出本次对比（不修改照片标记）"
                         onClick={(e) => {
                           e.stopPropagation();
                           setCompareIds((prev) => prev.filter((id) => id !== p.id));
@@ -2326,6 +2370,7 @@ export default function Workbench({
                     )}
                     <div className="absolute right-3 bottom-3 flex items-center gap-1.5">
                       <button
+                        title={p.pickStatus === "picked" ? "取消精选标记" : "标记为精选（P）"}
                         onClick={(e) => {
                           e.stopPropagation();
                           applyPhotoPatch(p, {
@@ -2341,6 +2386,7 @@ export default function Workbench({
                         精选
                       </button>
                       <button
+                        title={p.pickStatus === "rejected" ? "取消未选标记" : "标记为未选（X）"}
                         onClick={(e) => {
                           e.stopPropagation();
                           applyPhotoPatch(p, {
@@ -2609,6 +2655,22 @@ export default function Workbench({
                   </div>
                 );
               })()
+            ) : activePhoto && previewErrors[activePhoto.id] ? (
+              <div className="mx-auto flex max-w-md flex-col items-center gap-2 px-6 text-center">
+                <div className="text-[13px] font-medium text-[#E5E5EA]">
+                  无法生成此照片的预览
+                </div>
+                <div className="break-all text-[11.5px] leading-relaxed text-[#8E8E93]">
+                  {activePhoto.fileName} · {previewErrors[activePhoto.id]}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => retryPreview(activePhoto.id)}
+                  className="mt-1 rounded-full border border-white/[0.16] bg-white/[0.06] px-3.5 py-1 text-[12px] text-[#E5E5EA] transition hover:bg-white/[0.1]"
+                >
+                  重试
+                </button>
+              </div>
             ) : (
               <div className="text-[13px] text-[#8E8E93]">正在高速解码原片预览...</div>
             )}
@@ -2859,7 +2921,8 @@ export default function Workbench({
             </div>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
+          <div className="relative min-h-0 flex-1">
+          <div className="h-full space-y-3 overflow-y-auto px-4 py-3 pb-6">
             {editTab === "color" ? (
               <>
                 <HistogramChart photoId={activePhoto.id} edit={activeEdit} />
@@ -2868,11 +2931,12 @@ export default function Workbench({
                   <button
                     type="button"
                     disabled={autoBusy}
+                    title="自动分析曝光与白平衡，生成可撤销的基础优化参数（不改变胶片质感）"
                     onClick={() => handleAutoEnhance(activePhoto)}
                     className="metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1C1C21] text-[11.5px] font-medium text-[#ECECEF] transition hover:bg-[#25252B] hover:text-white disabled:opacity-45"
                   >
                     <ApertureAutoIcon className="h-3.5 w-3.5 text-[#E8A849]" />
-                    {autoBusy ? "分析中..." : "一键美化"}
+                    {autoBusy ? "分析中..." : "一键自动优化"}
                   </button>
                   <button
                     type="button"
@@ -2882,7 +2946,8 @@ export default function Workbench({
                         invert: !activeEdit.invert,
                       })
                     }
-                    title="黑白负片一键反相转正，或创意负片反相（支持导出）"
+                    title="用于负片扫描文件：一键反相还原正常色彩，也可做创意负片效果（支持导出）"
+                    aria-label="切换底片反相"
                     className={`metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border text-[11.5px] font-medium transition ${
                       activeEdit.invert
                         ? "border-[#0A84FF]/70 bg-[#0A84FF]/20 text-[#64B5FF]"
@@ -2900,8 +2965,8 @@ export default function Workbench({
                   </div>
                 )}
 
-                <div className="space-y-3 border-t border-white/[0.06] pt-3.5">
-                  <div className="text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+                <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+                  <div className="text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
                     白平衡
                   </div>
                   <ProSlider
@@ -2926,8 +2991,8 @@ export default function Workbench({
                   />
                 </div>
 
-                <div className="space-y-3 border-t border-white/[0.06] pt-3.5">
-                  <div className="text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+                <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+                  <div className="text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
                     光影与色彩
                   </div>
                   <ProSlider
@@ -2979,25 +3044,27 @@ export default function Workbench({
                 </div>
 
                 {!collection && (
-                  <div className="space-y-2 border-t border-white/[0.06] pt-3.5">
-                    <div className="text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
-                      同卷同步（含反相，保留各自裁剪）
+                  <div className="space-y-2 border-t border-white/[0.06] pt-3">
+                    <div className="text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
+                      批量同步到当前项目（含反相，保留各自裁剪）
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         disabled={counts.picked === 0}
+                        title="将当前调色参数同步给已标记精选的照片"
                         onClick={() => handleSyncColorToRoll("picked")}
                         className="metal-bevel rounded-lg border border-white/[0.08] bg-[#1C1C21] py-1.5 text-[11.5px] font-medium text-[#DFDFE4] transition hover:bg-[#25252B] disabled:opacity-30"
                       >
-                        保留片 ({counts.picked})
+                        精选片 ({counts.picked})
                       </button>
                       <button
                         type="button"
+                        title="将当前调色参数同步给项目内全部照片"
                         onClick={() => handleSyncColorToRoll("all")}
                         className="metal-bevel rounded-lg border border-white/[0.08] bg-[#1C1C21] py-1.5 text-[11.5px] font-medium text-[#DFDFE4] transition hover:bg-[#25252B]"
                       >
-                        整卷 ({counts.all})
+                        全部 ({counts.all})
                       </button>
                     </div>
                   </div>
@@ -3010,9 +3077,10 @@ export default function Workbench({
                 type="button"
                 disabled={orientBusy || photos.length === 0}
                 onClick={handleAutoOrientRoll}
-                className="metal-bevel flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1C1C21] text-[11.5px] font-medium text-[#ECECEF] transition hover:bg-[#25252B] disabled:opacity-45"
+                title="批量识别躺倒/倒置照片并自动转正（离线模型，可随时撤销）"
+                className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1C1C21]/70 text-[11px] font-medium text-[#A1A1A6] transition hover:bg-[#25252B] hover:text-[#DFDFE4] disabled:opacity-45"
               >
-                <Compass className={`h-3.5 w-3.5 text-[#E8A849] ${orientBusy ? "animate-spin" : ""}`} />
+                <Compass className={`h-3 w-3 ${orientBusy ? "animate-spin" : "text-[#8E8E93]"}`} />
                 {orientProgress
                   ? `离线智能扶正中 ${orientProgress.done}/${orientProgress.total}`
                   : orientBusy
@@ -3021,7 +3089,7 @@ export default function Workbench({
               </button>
             )}
             <div>
-              <div className="mb-2 text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+              <div className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
                 旋转与翻转
               </div>
               <div className="grid grid-cols-4 gap-1.5">
@@ -3076,7 +3144,7 @@ export default function Workbench({
               </div>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-4">
+            <div className="border-t border-white/[0.06] pt-3">
               <ProSlider
                 label="拉直角度"
                 value={activeEdit.straighten}
@@ -3089,8 +3157,8 @@ export default function Workbench({
               />
             </div>
 
-            <div className="border-t border-white/[0.06] pt-4">
-              <div className="mb-2 text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+            <div className="border-t border-white/[0.06] pt-3">
+              <div className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
                 裁剪比例
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -3111,12 +3179,14 @@ export default function Workbench({
                   );
                 })}
               </div>
-              <p className="mt-3 text-[11px] leading-relaxed text-[#5C5C64]">
+              <p className="mt-3 text-[11.5px] leading-relaxed text-[#8E8E93]">
                 拖动照片上的白框四角或内部即可重新构图；双击任意滑块名称或数值可单项归零。
               </p>
             </div>
               </>
             )}
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--bg-chrome)] to-transparent" />
           </div>
 
           <div className="border-t border-white/[0.06] p-3">
@@ -3154,6 +3224,7 @@ export default function Workbench({
 
           <div className="flex items-center justify-center gap-1">
             <button
+              title={activePhoto.pickStatus === "picked" ? "取消精选（P）" : "标记为精选（P）"}
               onClick={() =>
                 applyPhotoPatch(activePhoto, {
                   pickStatus: activePhoto.pickStatus === "picked" ? "unflagged" : "picked",
@@ -3173,6 +3244,7 @@ export default function Workbench({
               <span className="font-mono text-[10px] opacity-60">P</span>
             </button>
             <button
+              title={activePhoto.pickStatus === "rejected" ? "取消未选（X）" : "标记为未选（X）"}
               onClick={() =>
                 applyPhotoPatch(activePhoto, {
                   pickStatus: activePhoto.pickStatus === "rejected" ? "unflagged" : "rejected",
@@ -3198,6 +3270,8 @@ export default function Workbench({
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
                   key={star}
+                  title={`打 ${star} 星（再点清除）`}
+                  aria-label={`打 ${star} 星`}
                   onClick={() =>
                     applyPhotoPatch(activePhoto, {
                       rating: activePhoto.rating === star ? 0 : star,
@@ -3248,10 +3322,10 @@ export default function Workbench({
                   selectedIds.size > 0 ? Array.from(selectedIds) : [activePhoto.id];
                 setCollectionPickerIds(ids);
               }}
-              className="flex h-6 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
+              className="flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
             >
               <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span className="hidden lg:inline">放入清单</span>
+              <span className="inline">放入清单</span>
             </button>
 
             {collection && (
@@ -3280,9 +3354,10 @@ export default function Workbench({
               type="button"
               title={
                 autoAdvance
-                  ? "自动前进已开启：打保留/废片/星级后自动跳到下一张"
-                  : "开启自动前进：打保留/废片/星级后自动跳到下一张"
+                  ? "自动前进已开启：打精选/未选/星级后自动跳到下一张"
+                  : "开启自动前进：打精选/未选/星级后自动跳到下一张"
               }
+              aria-pressed={autoAdvance}
               onClick={() => {
                 setAutoAdvance((prev) => {
                   const next = !prev;
@@ -3292,13 +3367,14 @@ export default function Workbench({
                   return next;
                 });
               }}
-              className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
+              className={`flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition ${
                 autoAdvance
                   ? "bg-[#0A84FF]/18 text-[#64B5FF]"
                   : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
               }`}
             >
               <FastForward className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">自动前进</span>
             </button>
           </div>
 
@@ -3311,7 +3387,7 @@ export default function Workbench({
               <>
                 <button
                   type="button"
-                  title="同图前后对比：拉帘分屏 / 左右双图（快捷键 Y）"
+                  title="原图前后对比：拉帘分屏 / 左右双图（快捷键 Y）"
                   onClick={() => {
                     setCompareMode(false);
                     setSplitCompare((prev) => (prev === "off" ? "curtain" : "off"));
@@ -3323,7 +3399,7 @@ export default function Workbench({
                   }`}
                 >
                   <SplitSquareHorizontal className="h-3 w-3" />
-                  <span className="hidden xl:inline">同图对比 Y</span>
+                  <span className="hidden xl:inline">原图对比 Y</span>
                 </button>
                 {splitCompare === "off" && isPhotoEdited(activePhoto.rotation, activeEdit) && (
                   <button
@@ -3352,7 +3428,7 @@ export default function Workbench({
                         localStorage.setItem("flimini.loupeShape", "square");
                       } catch {}
                     }}
-                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] transition ${
+                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[11px] transition ${
                       loupeShape === "square"
                         ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -3370,7 +3446,7 @@ export default function Workbench({
                         localStorage.setItem("flimini.loupeShape", "circle");
                       } catch {}
                     }}
-                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] transition ${
+                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[11px] transition ${
                       loupeShape === "circle"
                         ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -3407,7 +3483,7 @@ export default function Workbench({
 
       {!immersive && (
         <footer
-          className={`flex h-6 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 text-[10.5px] text-[var(--text-muted)] select-none transition-opacity duration-300 ${
+          className={`flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 text-[11.5px] text-[var(--text-muted)] select-none transition-opacity duration-300 ${
             lightsOut ? "opacity-15 hover:opacity-100" : "opacity-100"
           }`}
         >
@@ -3428,17 +3504,6 @@ export default function Workbench({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            {activePhoto && (
-              <span className="hidden items-center gap-1.5 font-mono md:flex">
-                <span className="max-w-[180px] truncate text-[var(--text-secondary)]">
-                  {activePhoto.fileName}
-                </span>
-                <span>·</span>
-                <span>{activePhoto.fileExt}</span>
-                <span>·</span>
-                <span className="tabular-nums">{formatBytes(activePhoto.fileSize)}</span>
-              </span>
-            )}
             <span className="font-mono tabular-nums">放大镜 {loupeZoom.toFixed(1)}×</span>
             {onOpenPalette && (
               <button
@@ -3448,7 +3513,7 @@ export default function Workbench({
               >
                 <Command className="h-2.5 w-2.5" />
                 <span>命令</span>
-                <kbd className="font-mono text-[9.5px] opacity-75">Ctrl+K</kbd>
+                <kbd className="font-mono text-[10.5px] opacity-75">Ctrl+K</kbd>
               </button>
             )}
           </div>
@@ -3522,8 +3587,10 @@ export default function Workbench({
       )}
 
       {orientBanner && (
-        <div className="fixed bottom-[164px] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/95 px-4 py-2 text-[12px] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl">
-          <span>{orientBanner.message}</span>
+        <div className="fixed bottom-[164px] left-1/2 z-40 flex max-w-[min(92vw,880px)] -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/95 px-4 py-2 text-[12px] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl">
+          <span className="truncate" title={orientBanner.message}>
+            {orientBanner.message}
+          </span>
           {orientBanner.undoItems && orientBanner.undoItems.length > 0 && (
             <button
               type="button"

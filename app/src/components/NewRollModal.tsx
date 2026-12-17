@@ -70,7 +70,7 @@ export default function NewRollModal({ history, onClose, onSubmit }: NewRollModa
       <div className="w-full max-w-lg overflow-visible rounded-2xl border border-white/[0.1] bg-[#1E1E22] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
           <div>
-            <h2 className="text-[15px] font-semibold text-[#F5F5F7]">记一卷（寄前预建档）</h2>
+            <h2 className="text-[15px] font-semibold text-[#F5F5F7]">新建项目（寄前预建档）</h2>
             <p className="mt-0.5 text-[12px] text-[#8E8E93]">
               已自动记忆你的常用胶卷、机身、镜头与冲扫店，支持下拉或打字联想
             </p>

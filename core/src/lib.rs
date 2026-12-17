@@ -1146,7 +1146,7 @@ fn update_photo_culling(
         .map_err(|e| e.to_string())?;
     }
     if let Some(rot) = rotation {
-        let normalized = ((rot % 360) + 360) % 360;
+        let normalized = rot.rem_euclid(360);
         conn.execute(
             "UPDATE photos SET rotation = ?1 WHERE id = ?2",
             params![normalized, photo_id],
@@ -1170,7 +1170,7 @@ fn update_photo_edit(
     edit_json: String,
 ) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let normalized = ((rotation % 360) + 360) % 360;
+    let normalized = rotation.rem_euclid(360);
     conn.execute(
         "UPDATE photos SET rotation = ?1, edit_json = ?2 WHERE id = ?3",
         params![normalized, edit_json, photo_id],
@@ -1487,10 +1487,20 @@ struct AutoOrientProgress {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct AutoOrientFailure {
+    photo_id: String,
+    file_name: String,
+    error: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AutoOrientResult {
     scanned: usize,
     rotated_count: usize,
     changes: Vec<AutoOrientChange>,
+    failed_count: usize,
+    failures: Vec<AutoOrientFailure>,
 }
 
 #[derive(Deserialize)]
@@ -1526,37 +1536,65 @@ async fn auto_orient_roll(
     let app_clone = app.clone();
     let roll_id_clone = roll_id.clone();
 
-    let changes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<AutoOrientChange>, String> {
-        let engine = orientation::get_or_init_engine(&app_clone)?;
-        let done_counter = Arc::new(AtomicUsize::new(0));
-        let results: Result<Vec<Option<AutoOrientChange>>, String> = photos
-            .into_par_iter()
-            .map(|(pid, file_path, prev_rot)| {
-                let thumb = ensure_cached(&cache_dir, &pid, Path::new(&file_path), CacheTier::Thumb)?;
-                let (pred_rot, conf) = orientation::predict_correction_with_engine(engine, &thumb)?;
-                let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
-                let _ = app_clone.emit(
-                    "auto-orient-progress",
-                    AutoOrientProgress {
-                        roll_id: roll_id_clone.clone(),
-                        done,
-                        total,
-                    },
-                );
-                if conf >= 0.72 && pred_rot != prev_rot {
-                    Ok(Some(AutoOrientChange {
-                        photo_id: pid,
-                        prev_rotation: prev_rot,
-                        next_rotation: pred_rot,
-                        confidence: conf,
-                    }))
-                } else {
-                    Ok(None)
+    let (changes, failures) = tauri::async_runtime::spawn_blocking(
+        move || -> Result<(Vec<AutoOrientChange>, Vec<AutoOrientFailure>), String> {
+            let engine = orientation::get_or_init_engine(&app_clone)?;
+            let done_counter = Arc::new(AtomicUsize::new(0));
+            let outcomes: Vec<Result<Option<AutoOrientChange>, AutoOrientFailure>> = photos
+                .into_par_iter()
+                .map(|(pid, file_path, prev_rot)| {
+                    let outcome = (|| -> Result<Option<AutoOrientChange>, String> {
+                        let thumb =
+                            ensure_cached(&cache_dir, &pid, Path::new(&file_path), CacheTier::Thumb)?;
+                        let (pred_rot, conf) =
+                            orientation::predict_correction_with_engine(engine, &thumb)?;
+                        if conf >= 0.72 && pred_rot != prev_rot {
+                            Ok(Some(AutoOrientChange {
+                                photo_id: pid.clone(),
+                                prev_rotation: prev_rot,
+                                next_rotation: pred_rot,
+                                confidence: conf,
+                            }))
+                        } else {
+                            Ok(None)
+                        }
+                    })();
+                    let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                    let _ = app_clone.emit(
+                        "auto-orient-progress",
+                        AutoOrientProgress {
+                            roll_id: roll_id_clone.clone(),
+                            done,
+                            total,
+                        },
+                    );
+                    match outcome {
+                        Ok(change) => Ok(change),
+                        Err(error) => Err(AutoOrientFailure {
+                            file_name: Path::new(&file_path)
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or(&file_path)
+                                .to_string(),
+                            photo_id: pid,
+                            error,
+                        }),
+                    }
+                })
+                .collect();
+
+            let mut changes = Vec::new();
+            let mut failures = Vec::new();
+            for outcome in outcomes {
+                match outcome {
+                    Ok(Some(change)) => changes.push(change),
+                    Ok(None) => {}
+                    Err(failure) => failures.push(failure),
                 }
-            })
-            .collect();
-        Ok(results?.into_iter().flatten().collect())
-    })
+            }
+            Ok((changes, failures))
+        },
+    )
     .await
     .map_err(|e| format!("后台任务失败: {e}"))??;
 
@@ -1585,6 +1623,8 @@ async fn auto_orient_roll(
         scanned: total,
         rotated_count: changes.len(),
         changes,
+        failed_count: failures.len(),
+        failures,
     })
 }
 
@@ -1601,7 +1641,7 @@ fn restore_roll_rotations(
             .prepare("UPDATE photos SET rotation = ?1 WHERE id = ?2")
             .map_err(|e| e.to_string())?;
         for item in items {
-            let norm = ((item.rotation % 360) + 360) % 360;
+            let norm = item.rotation.rem_euclid(360);
             stmt.execute(params![norm, item.photo_id])
                 .map_err(|e| e.to_string())?;
         }
@@ -2424,8 +2464,7 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
             let (conn, db_path, cache_dir) = init_database(&app_data_dir).map_err(|e| {
-                Box::new(std::io::Error::new(std::io::ErrorKind::Other, e))
-                    as Box<dyn std::error::Error>
+                Box::new(std::io::Error::other(e)) as Box<dyn std::error::Error>
             })?;
             app.manage(AppDb {
                 conn: Mutex::new(conn),

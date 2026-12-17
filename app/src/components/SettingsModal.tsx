@@ -1,8 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  CheckCircle2,
   Download,
   Eye,
   FolderOpen,
@@ -51,9 +50,9 @@ const CATEGORIES: { id: SettingsTab; label: string; icon: typeof Settings }[] = 
 ];
 
 const SHORTCUTS_LIST = [
-  { group: "全局与布局", key: "Ctrl + K", desc: "打开全局命令面板（搜卷 / 切清单 / 快捷命令）" },
+  { group: "全局与布局", key: "Ctrl + K", desc: "打开全局命令面板（搜项目 / 切清单 / 快捷命令）" },
   { group: "全局与布局", key: "Ctrl + ,", desc: "打开设置中心" },
-  { group: "全局与布局", key: "Ctrl + B", desc: "展开 / 收起左侧边栏（选片台快速切卷）" },
+  { group: "全局与布局", key: "Ctrl + B", desc: "展开 / 收起左侧边栏（选片台快速切项目）" },
   { group: "全局与布局", key: "Ctrl + J", desc: "展开 / 收起底部 35mm 电影胶片带" },
   { group: "全局与布局", key: "E", desc: "展开 / 收起右侧调色与裁剪面板" },
   { group: "选片与标记", key: "← / →", desc: "上一张 / 下一张" },
@@ -61,7 +60,7 @@ const SHORTCUTS_LIST = [
   { group: "选片与标记", key: "1 ~ 5 / 0", desc: "打 1～5 星 / 清除星级" },
   { group: "选片与标记", key: "Ctrl / Shift + 点击", desc: "底片带多选 / 区间连选" },
   { group: "看图视图", key: "左键长按 / Space", desc: "放大镜查焦点（滚轮调倍率）" },
-  { group: "看图视图", key: "G / C / Y", desc: "网格视图 / 多图对比 / 同图前后对比" },
+  { group: "看图视图", key: "G / C / Y", desc: "网格视图 / 多图对比 / 原图前后对比" },
   { group: "看图视图", key: "O / S / F", desc: "熄灯模式 / 幻灯机放映 / 全屏看图" },
   { group: "编辑与导出", key: "L / R / \\", desc: "逆时针旋转 / 顺时针旋转 / 按住对比原片" },
   { group: "编辑与导出", key: "Ctrl + Z / Ctrl + E", desc: "撤销上一步 / 批量导出照片" },
@@ -141,6 +140,18 @@ export default function SettingsModal({
   const [savingRoot, setSavingRoot] = useState(false);
   const [rootNotice, setRootNotice] = useState<string | null>(null);
   const [discovered, setDiscovered] = useState<FolderInspectResult[]>([]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose]);
 
   const update = <K extends keyof AppSettings>(key: K, val: AppSettings[K]) => {
     onChangeSettings({ ...settings, [key]: val });
@@ -277,7 +288,7 @@ export default function SettingsModal({
                 {matches("主题 配色 深黑 浅白 米白 深灰 theme appearance") && (
                   <SettingRow
                     title="界面主题配色"
-                    desc="切换工作台与胶卷库的整体明暗材质，实时生效。"
+                    desc="切换工作台与项目库的整体明暗材质，实时生效。"
                   >
                     <div className="flex items-center gap-1.5">
                       {THEME_PRESETS.map((t) => (
@@ -704,15 +715,13 @@ export default function SettingsModal({
                   </p>
                 </div>
 
-                <div>
-                  <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#8E8E93]">
+                <details className="group rounded-xl border border-white/[0.07] bg-[#141417]">
+                  <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-[11.5px] font-medium text-[#A1A1A6] transition hover:text-white [&::-webkit-details-marker]:hidden">
                     <span>开源组件与字体许可致谢</span>
-                    <span className="flex items-center gap-1 text-[#30D158]">
-                      <CheckCircle2 className="h-3 w-3" />
-                      505 Crates 零 GPL 审计通过
-                    </span>
-                  </div>
-                  <div className="space-y-1 rounded-xl border border-white/[0.07] bg-[#141417] p-3">
+                    <span className="text-[11px] text-[#636366] group-open:hidden">展开查看</span>
+                    <span className="hidden text-[11px] text-[#636366] group-open:inline">收起</span>
+                  </summary>
+                  <div className="space-y-1 border-t border-white/[0.05] px-3 py-2.5">
                     {OPEN_SOURCE_CREDITS.map((c) => (
                       <div
                         key={c.name}
@@ -725,7 +734,10 @@ export default function SettingsModal({
                       </div>
                     ))}
                   </div>
-                </div>
+                  <p className="border-t border-white/[0.05] px-3.5 py-2 text-[11px] leading-relaxed text-[#636366]">
+                    已对全部 505 个 Rust 与前端依赖完成协议审计，未包含 GPL / AGPL 等传染性许可组件。
+                  </p>
+                </details>
               </section>
             )}
           </div>

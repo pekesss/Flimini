@@ -40,7 +40,7 @@ const PAPER_PRESETS: PaperPreset[] = [
   { id: "a4_h", label: "A4 横版", sub: "297×210mm", w: 3508, h: 2480 },
   { id: "a5_v", label: "A5 竖版", sub: "148×210mm", w: 1748, h: 2480 },
   { id: "4x6", label: "6寸照片", sub: "4×6 in", w: 1800, h: 2700 },
-  { id: "3x4", label: "小红书", sub: "3:4 竖版", w: 2160, h: 2880 },
+  { id: "3x4", label: "竖版 3:4", sub: "竖版", w: 2160, h: 2880 },
   { id: "4x5", label: "画册 4:5", sub: "2400×3000", w: 2400, h: 3000 },
   { id: "1x1", label: "方形 1:1", sub: "2400×2400", w: 2400, h: 2400 },
 ];

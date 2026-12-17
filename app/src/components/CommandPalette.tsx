@@ -83,7 +83,7 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入命令、胶卷名、清单或功能（如：A4 排版 / 扶正 / 印样 / 幻灯片）..."
+            placeholder="输入命令、项目名、清单或功能（如：A4 排版 / 扶正 / 印样 / 幻灯片）..."
             className="w-full bg-transparent text-[13px] text-[#F5F5F7] placeholder-[#6E6E76] outline-none"
           />
           <kbd className="shrink-0 rounded border border-white/[0.12] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#8E8E93]">
@@ -94,7 +94,7 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
         <div className="max-h-[360px] overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
             <div className="py-8 text-center text-[12px] text-[#8E8E93]">
-              没有匹配的命令或胶卷
+              没有匹配的命令或项目
             </div>
           ) : (
             filtered.map((cmd, idx) => {

@@ -100,7 +100,7 @@ export const ASPECT_RATIO_PRESETS: { key: string; label: string; ratio: number |
   { key: "free", label: "自由", ratio: null },
   { key: "3:2", label: "3:2", ratio: 3 / 2 },
   { key: "4:3", label: "4:3", ratio: 4 / 3 },
-  { key: "3:4", label: "3:4 小红书", ratio: 3 / 4 },
+  { key: "3:4", label: "3:4 竖图", ratio: 3 / 4 },
   { key: "4:5", label: "4:5", ratio: 4 / 5 },
   { key: "1:1", label: "1:1", ratio: 1 },
   { key: "16:9", label: "16:9", ratio: 16 / 9 },

@@ -1,5 +1,5 @@
+use crate::cache::decode_readonly;
 use image::imageops::FilterType;
-use image::ImageReader;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
@@ -32,7 +32,6 @@ pub fn find_model_path(app: &AppHandle) -> Option<PathBuf> {
         candidates.push(cwd.join("ai").join("models").join(MODEL_FILENAME));
         candidates.push(cwd.join("..").join("ai").join("models").join(MODEL_FILENAME));
     }
-    candidates.push(PathBuf::from(r"D:\Flimini\ai\models").join(MODEL_FILENAME));
 
     candidates.into_iter().find(|p| p.exists())
 }
@@ -97,12 +96,7 @@ pub fn predict_correction_with_engine(
     engine: &OrientationEngine,
     image_path: &Path,
 ) -> Result<(i64, f32), String> {
-    let img = ImageReader::open(image_path)
-        .map_err(|e| format!("打开图像失败: {e}"))?
-        .with_guessed_format()
-        .map_err(|e| format!("识别格式失败: {e}"))?
-        .decode()
-        .map_err(|e| format!("解码失败: {e}"))?;
+    let img = decode_readonly(image_path)?;
 
     let resized = img
         .resize_exact(

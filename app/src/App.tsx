@@ -120,7 +120,7 @@ export default function App() {
       const list = await invoke<RollSummary[]>("list_rolls");
       setRolls(list);
     } catch (err) {
-      showToast(`读取胶卷库失败：${String(err)}`);
+      showToast(`读取项目库失败：${String(err)}`);
     }
     refreshCollections();
   }, [showToast, refreshCollections]);
@@ -270,7 +270,7 @@ export default function App() {
     const res = await invoke<BatchImportResult>("import_folders_batch", { input });
     await refreshRolls();
     showToast(
-      `已批量导入 ${res.importedCount} 卷胶片${
+      `已批量导入 ${res.importedCount} 个项目${
         input.transferMode === "move" ? "（全部校验转移至胶片总库）" : ""
       }`
     );
@@ -288,7 +288,7 @@ export default function App() {
       },
     });
     await refreshRolls();
-    showToast(`已一键纳管总库中既有的 ${folders.length} 卷胶片`);
+    showToast(`已一键纳管总库中既有的 ${folders.length} 个项目`);
   };
 
   const handleDeleteRoll = (roll: RollSummary) => {
@@ -410,7 +410,7 @@ export default function App() {
       list.push({
         id: "nav-home",
         group: "导航",
-        label: "返回胶卷库首页",
+        label: "返回项目库首页",
         keywords: "home library back",
         run: () => {
           setOpenRollId(null);
@@ -457,7 +457,7 @@ export default function App() {
       if (r.status === "pending") continue;
       list.push({
         id: `roll-${r.id}`,
-        group: "打开胶卷",
+        group: "打开项目",
         label: r.title,
         detail: [r.filmStock, `${r.totalPhotos}张`].filter(Boolean).join(" · "),
         keywords: `${r.filmStock} ${r.camera} ${r.lens}`,
@@ -546,6 +546,7 @@ export default function App() {
           onOpenPalette={() => setPaletteOpen(true)}
           onRegisterCommands={setWbPaletteCommands}
           onRollUpdated={refreshRolls}
+          externalModalOpen={paletteOpen || settingsTab !== null}
         />
         {paletteOpen && (
           <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
@@ -597,6 +598,7 @@ export default function App() {
           onOpenPalette={() => setPaletteOpen(true)}
           onRegisterCommands={setWbPaletteCommands}
           onRollUpdated={refreshRolls}
+          externalModalOpen={paletteOpen || settingsTab !== null}
         />
         {paletteOpen && (
           <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
@@ -668,6 +670,7 @@ export default function App() {
           onOpenPalette={() => setPaletteOpen(true)}
           onRegisterCommands={setWbPaletteCommands}
           onRollUpdated={refreshRolls}
+          externalModalOpen={paletteOpen || settingsTab !== null}
         />
         {paletteOpen && (
           <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
@@ -706,7 +709,7 @@ export default function App() {
             />
             <button
               type="button"
-              title="胶卷库（再次点击收起/展开侧边栏 Ctrl+B）"
+              title="项目库（再次点击收起/展开侧边栏 Ctrl+B）"
               onClick={() => {
                 if (activityTab === "rolls" && sidebarOpen) {
                   setSidebarOpen(false);
@@ -784,8 +787,8 @@ export default function App() {
               data-tauri-drag-region
               className="flex h-11 items-center justify-between border-b border-[var(--border-subtle)] px-3.5"
             >
-              <span className="text-[11px] font-semibold tracking-[0.12em] text-[var(--text-secondary)] uppercase">
-                {activityTab === "rolls" ? "FLIMINI · 胶卷库" : "FLIMINI · 我的清单"}
+              <span className="text-[11.5px] font-semibold tracking-[0.12em] text-[var(--text-secondary)] uppercase">
+                {activityTab === "rolls" ? "FLIMINI · 项目库" : "FLIMINI · 我的清单"}
               </span>
             </div>
 
@@ -825,7 +828,7 @@ export default function App() {
 
           <div>
             <div className="mb-1.5 flex items-center justify-between px-2.5">
-              <span className="text-[10.5px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
+              <span className="text-[11.5px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
                 我的清单
               </span>
               <button
@@ -968,7 +971,7 @@ export default function App() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索胶卷、器材、地点、冲扫店..."
+                placeholder="搜索项目、胶卷、器材、地点、冲扫店..."
                 className="h-7 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-3 pl-8 text-[12px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
               />
             </div>
@@ -977,7 +980,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               onClick={handleOpenTempPhotos}
-              title="打开 1 张或多张图片看图/调色/导出，不建项目 (Ctrl+O)"
+              title="临时打开 1 张或多张图片：看图、调色、导出，不建项目，退出后自动清理 (Ctrl+O)"
               className="metal-bevel flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
               <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -985,6 +988,7 @@ export default function App() {
             </button>
             <button
               onClick={() => setShowNewRoll(true)}
+              title="先记下胶卷与器材信息建档，收到冲扫文件后再添加照片文件夹"
               className="metal-bevel flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -992,6 +996,7 @@ export default function App() {
             </button>
             <button
               onClick={() => handlePickFolder(null)}
+              title="从已有的冲扫照片文件夹直接导入，并建立项目开始选片"
               className="flex h-7 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3 text-[12px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
             >
               <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.8} />
@@ -1010,26 +1015,32 @@ export default function App() {
                   <FilmCanisterIcon className="h-7 w-7" />
                 </div>
                 <h1 className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
-                  {rolls.length === 0 ? "开始你的第一卷胶片归档" : "当前筛选下暂无胶卷"}
+                  {rolls.length === 0 ? "开始你的第一卷胶片归档" : "当前筛选下暂无项目"}
                 </h1>
                 <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                  寄出前点「记一卷」预建档；收到网盘电子档后，点「导入文件夹」导入 JPG / BMP /
-                  TIFF（原片永远只读）。
+                  寄出前可以先「新建项目」记下胶卷与器材信息；收到网盘电子档后，用「导入项目」选择照片文件夹开始选片（原片永远只读）。临时看图或调色用「打开图片」即可。
                 </p>
-                <div className="mt-6 flex items-center gap-2.5">
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     onClick={() => setShowNewRoll(true)}
                     className="flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)]"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    记一卷
+                    新建项目
                   </button>
                   <button
                     onClick={() => handlePickFolder(null)}
                     className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--cta-bg)] px-4 text-[13px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
                   >
                     <FolderPlus className="h-3.5 w-3.5" />
-                    导入本地文件夹
+                    导入项目
+                  </button>
+                  <button
+                    onClick={handleOpenTempPhotos}
+                    className="flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-4 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    打开图片
                   </button>
                 </div>
               </div>
@@ -1077,14 +1088,14 @@ export default function App() {
                             })}
                           </div>
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[11.5px] text-[var(--text-muted)]">
+                          <div className="flex h-full w-full items-center justify-center text-[12px] text-[var(--text-muted)]">
                             {cacheProgress[roll.id]
                               ? `后台缓存中 ${cacheProgress[roll.id].done}/${cacheProgress[roll.id].total}`
                               : "点击打开项目"}
                           </div>
                         )}
                         {cacheProgress[roll.id] && (
-                          <div className="absolute right-2 bottom-2 rounded-md border border-white/[0.1] bg-black/80 px-2 py-0.5 tabular-nums text-[10px] text-[#ECECEF] backdrop-blur-md">
+                          <div className="absolute right-2 bottom-2 rounded-md border border-white/[0.1] bg-black/80 px-2 py-0.5 tabular-nums text-[11px] text-[#ECECEF] backdrop-blur-md">
                             预热 {cacheProgress[roll.id].done}/{cacheProgress[roll.id].total}
                           </div>
                         )}
@@ -1097,12 +1108,12 @@ export default function App() {
                           <h3 className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
                             {roll.title}
                           </h3>
-                          <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                          <p className="mt-0.5 truncate font-mono text-[11.5px] text-[var(--text-secondary)]">
                             {roll.filmStock || "未标明胶卷型号"}
                           </p>
                         </div>
                         <span
-                          className={`shrink-0 rounded-md border px-2 py-0.5 text-[10.5px] font-medium ${
+                          className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                             isPending
                               ? "border-[#E8A849]/35 bg-[#E8A849]/15 text-[#C68620]"
                               : roll.status === "archived"
@@ -1114,7 +1125,7 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="mt-2.5 space-y-1 text-[11.5px] text-[var(--text-secondary)]">
+                      <div className="mt-2.5 space-y-1 text-[12px] text-[var(--text-secondary)]">
                         {(roll.camera || roll.lens) && (
                           <div className="flex items-center gap-1.5 truncate">
                             <Camera className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
@@ -1130,7 +1141,7 @@ export default function App() {
                           </div>
                         )}
                         {roll.sceneNotes && (
-                          <p className="line-clamp-2 pt-0.5 text-[11px] text-[var(--text-muted)]">
+                          <p className="line-clamp-2 pt-0.5 text-[12px] text-[var(--text-muted)]">
                             {roll.sceneNotes}
                           </p>
                         )}
@@ -1147,26 +1158,19 @@ export default function App() {
                         </div>
                       )}
 
-                      <div className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[11.5px]">
+                      <div className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[12px]">
                         {isPending ? (
                           <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                             <FolderOpen className="h-3.5 w-3.5 text-[#E8A849]" strokeWidth={1.5} />
                             关联回片文件夹
                           </span>
                         ) : (
-                          <div className="flex items-center gap-2">
-                            <span className="tabular-nums font-mono text-[11.5px] text-[var(--text-primary)]">
-                              {roll.pickedCount}/{roll.totalPhotos}
-                            </span>
-                            {roll.formats.map((f) => (
-                              <span
-                                key={f}
-                                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.2 font-mono text-[9.5px] text-[var(--text-secondary)]"
-                              >
-                                {f}
-                              </span>
-                            ))}
-                          </div>
+                          <span
+                            title={roll.formats.length ? `扫描格式：${roll.formats.join(" / ")}` : undefined}
+                            className="tabular-nums font-mono text-[12px] text-[var(--text-primary)]"
+                          >
+                            {roll.pickedCount}/{roll.totalPhotos}
+                          </span>
                         )}
 
                         <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
@@ -1202,14 +1206,14 @@ export default function App() {
       </main>
       </div>
 
-      <footer className="flex h-6 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 text-[11px] text-[var(--text-muted)] select-none">
+      <footer className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 text-[11.5px] text-[var(--text-muted)] select-none">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex items-center gap-1.5 truncate">
             <CheckCircle2 className="h-3 w-3 shrink-0 text-[#34C759]/85" strokeWidth={1.8} />
             <span className="truncate">{libraryConfig?.libraryRoot || "未设置胶片总库"}</span>
           </span>
           <span className="tabular-nums">
-            {counts.all} 卷 · {counts.favorites} 张精选
+            {counts.all} 个项目 · {counts.favorites} 张精选
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-3">
@@ -1220,9 +1224,9 @@ export default function App() {
           >
             <Command className="h-2.5 w-2.5" />
             <span>命令面板</span>
-            <kbd className="font-mono text-[9.5px] opacity-75">Ctrl+K</kbd>
+            <kbd className="font-mono text-[10.5px] opacity-75">Ctrl+K</kbd>
           </button>
-          <span className="font-mono text-[10px]">v{coreStatus?.version ?? "0.1.0"}</span>
+          <span className="font-mono text-[11px]">v{coreStatus?.version ?? "0.1.0"}</span>
         </div>
       </footer>
 

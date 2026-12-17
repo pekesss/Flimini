@@ -8,10 +8,15 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          "vendor-react": ["react", "react-dom"],
-          "vendor-icons": ["lucide-react"],
-          "film-catalog": ["./src/data/films.json", "./src/data/gears.json"],
+        manualChunks(id) {
+          if (id.includes("node_modules")) {
+            if (id.includes("lucide-react")) return "vendor-icons";
+            if (id.includes("react") || id.includes("scheduler")) return "vendor-react";
+            return "vendor";
+          }
+          if (id.includes("/src/data/films.json") || id.includes("/src/data/gears.json")) {
+            return "film-catalog";
+          }
         },
       },
     },

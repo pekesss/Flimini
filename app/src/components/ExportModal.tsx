@@ -98,7 +98,7 @@ interface ExportTemplate {
 const BORDER_STYLES: { key: BorderStyle; label: string }[] = [
   { key: "uniform", label: "等宽边" },
   { key: "polaroid", label: "拍立得宽底" },
-  { key: "ratio_3_4", label: "小红书 3:4" },
+  { key: "ratio_3_4", label: "竖图 3:4" },
   { key: "ratio_1_1", label: "朋友圈 1:1" },
   { key: "ratio_4_5", label: "4:5" },
 ];
@@ -1422,7 +1422,7 @@ export default function ExportModal({
                           if (e.key === "Enter") handleSaveTemplate();
                           if (e.key === "Escape") setSavingTpl(false);
                         }}
-                        placeholder="如：小红书双栏铭牌"
+                        placeholder="如：竖版双栏铭牌"
                         autoFocus
                         className="h-6 w-32 rounded-md border border-white/[0.14] bg-[#141416] px-2 text-[11px] text-white outline-none focus:border-[#0A84FF]"
                       />

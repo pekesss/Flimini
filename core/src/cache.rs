@@ -81,14 +81,22 @@ pub fn cached_file_path(cache_root: &Path, photo_id: &str, tier: CacheTier) -> P
         .join(format!("{photo_id}.jpg"))
 }
 
-fn decode_readonly(src_path: &Path) -> Result<DynamicImage, String> {
-    let reader = ImageReader::open(src_path)
+const MAX_DECODE_ALLOC_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+pub(crate) fn decode_readonly(src_path: &Path) -> Result<DynamicImage, String> {
+    let mut reader = ImageReader::open(src_path)
         .map_err(|e| format!("打开原片失败: {e}"))?
         .with_guessed_format()
         .map_err(|e| format!("识别图像格式失败: {e}"))?;
-    reader
-        .decode()
-        .map_err(|e| format!("解码原片失败: {e}"))
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+    reader.limits(limits);
+    reader.decode().map_err(|e| match &e {
+        image::ImageError::Limits(_) => {
+            "图像像素过大，超出 2 GiB 安全解码内存上限，无法生成预览".to_string()
+        }
+        _ => format!("解码原片失败: {e}"),
+    })
 }
 
 fn resize_rgb_raw_simd(

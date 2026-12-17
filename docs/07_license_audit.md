@@ -12,7 +12,7 @@
 | **Rust 核心依赖** | `core/Cargo.toml` 及全部 505 个传递依赖（`cargo metadata`） | **0 个** | **通过**（MIT / Apache-2.0 / BSD / ISC / Zlib / Unicode-3.0 / 未修改 MPL-2.0） |
 | **前端运行时依赖** | `app/package.json` 全部运行时依赖 | **0 个** | **通过**（MIT / Apache-2.0 / ISC） |
 | **内嵌字体资产** | `core/assets/fonts/` 与 `app/public/fonts/`（4 款静态 TTF） | **0 个** | **通过**（SIL Open Font License 1.1） |
-| **本地离线 AI 模型** | `core/assets/models/orientation_model_v2_0.9882.onnx` | **0 个** | **通过**（MIT License，100% 离线推理） |
+| **本地离线 AI 模型** | `ai/models/orientation_model_v2_0.9882.onnx` | **0 个** | **通过**（MIT License，100% 离线推理） |
 | **第三方品牌与商标** | 铭牌水印、词典与暗盒/片边元素 | 无第三方矢量 Logo | **通过**（符合 Apple App Store 审核准则 5.2） |
 
 ---

@@ -208,6 +208,7 @@ fn blend_pixel(canvas: &mut RgbImage, x: i32, y: i32, color: Rgb<u8>, alpha: f32
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_text(
     canvas: &mut RgbImage,
     font: &FontRef<'static>,
@@ -1059,6 +1060,7 @@ pub fn measure_styled_text(family: &str, text: &str, size_px: f32, tracking: f32
     measure_text(font, text, size_px, tracking)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_styled_text(
     canvas: &mut RgbImage,
     family: &str,

@@ -271,10 +271,10 @@ fn apply_color_grade(rgb: &mut RgbImage, edit: &PhotoEditParams) {
     }
 
     let mut lut = [0.0f64; 256];
-    for i in 0..256 {
+    for (i, slot) in lut.iter_mut().enumerate() {
         let raw = i as f64 / 255.0;
         let x = if edit.invert { 1.0 - raw } else { raw };
-        lut[i] = if has_tone {
+        *slot = if has_tone {
             eval_tone_curve(x, edit.exposure, edit.highlights, edit.shadows, edit.contrast)
         } else {
             x
@@ -771,6 +771,7 @@ const FILM_PERF_EDGE_MM: f32 = 1.15;
 const FILM_PAD_X_MM: f32 = 3.0;
 const FILM_SPEC_CARD_W_MM: f32 = 34.0;
 
+#[allow(clippy::too_many_arguments)]
 fn draw_film_spec_card(
     canvas: &mut RgbImage,
     x: u32,
@@ -1234,6 +1235,8 @@ fn render_slot_image(
     Some(out)
 }
 
+type RenderedPaperSlot = Option<(u32, u32, u32, u32, RgbImage)>;
+
 pub fn render_paper_layout(
     jobs_map: std::collections::HashMap<String, ExportPhotoJob>,
     opts: PaperLayoutOptions,
@@ -1243,7 +1246,7 @@ pub fn render_paper_layout(
     let bg = parse_hex_rgb(&opts.paper_color);
     let mut canvas = RgbImage::from_pixel(pw, ph, bg);
 
-    let rendered_slots: Vec<Option<(u32, u32, u32, u32, RgbImage)>> = opts
+    let rendered_slots: Vec<RenderedPaperSlot> = opts
         .slots
         .par_iter()
         .map(|slot| {

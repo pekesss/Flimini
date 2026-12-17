@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
   BookOpen,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Command,
   Compass,
   Contrast,
@@ -20,6 +22,8 @@ import {
   FlipVertical2,
   FolderHeart,
   FolderMinus,
+  FolderOpen,
+  FolderOutput,
   FolderPlus,
   Heart,
   HelpCircle,
@@ -53,6 +57,7 @@ import SlideshowOverlay from "./SlideshowOverlay";
 import ContactSheetExportModal from "./ContactSheetExportModal";
 import PaperLayoutModal from "./PaperLayoutModal";
 import EditRollModal from "./EditRollModal";
+import QuickSortModal from "./QuickSortModal";
 import { PaletteCommand } from "./CommandPalette";
 import { AppSettings, loadAppSettings } from "../settings";
 import {
@@ -114,7 +119,7 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
     title: "选片与导航",
     items: [
       { key: "← / →", desc: "上一张 / 下一张" },
-      { key: "P / X / U", desc: "保留 / 废片 / 清除标记" },
+      { key: "P / X / U", desc: "精选 / 未选 / 清除标记" },
       { key: "1 ~ 5 / 0", desc: "打 1～5 星 / 清除星级" },
       { key: "Ctrl / Shift + 点击", desc: "底片带多选 / 区间连选导出" },
     ],
@@ -122,12 +127,12 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
   {
     title: "视图与观片",
     items: [
-      { key: "G", desc: "暗房接触印相网格视图（双击回单图）" },
-      { key: "左键长按 / Space", desc: "光学观片器放大（滚轮调倍率）" },
+      { key: "G", desc: "网格视图（双击回单图）" },
+      { key: "左键长按 / Space", desc: "放大镜查焦点（滚轮调倍率）" },
       { key: "C", desc: "进入 / 退出 2～4 张并排对比" },
-      { key: "O", desc: "暗房熄灯看图（压暗四周界面，悬停恢复）" },
-      { key: "S", desc: "60fps 全屏幻灯片放映" },
-      { key: "F", desc: "进入 / 退出全屏沉浸审阅" },
+      { key: "O", desc: "熄灯模式（压暗四周界面，右键退出）" },
+      { key: "S", desc: "幻灯机放映" },
+      { key: "F", desc: "全屏看图（右键或 Esc 退出）" },
       { key: "?", desc: "打开 / 关闭快捷键速查" },
     ],
   },
@@ -165,12 +170,37 @@ export default function Workbench({
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterKey>("all");
+  const [minRating, setMinRating] = useState<0 | 1 | 3 | 5>(0);
+  const [folderFilter, setFolderFilter] = useState<string | null>(null);
+  const [addingFolders, setAddingFolders] = useState(false);
+  const [cullHud, setCullHud] = useState<{
+    text: string;
+    tone: "pick" | "reject" | "star" | "neutral";
+  } | null>(null);
+  const cullHudTimerRef = useRef<number | null>(null);
+  const [cullDoneBanner, setCullDoneBanner] = useState(false);
+  const prevUnflaggedRef = useRef<number | null>(null);
+  const isTemp = roll.status === "temp";
+
+  const flashCullHud = useCallback(
+    (text: string, tone: "pick" | "reject" | "star" | "neutral") => {
+      setCullHud({ text, tone });
+      if (cullHudTimerRef.current) window.clearTimeout(cullHudTimerRef.current);
+      cullHudTimerRef.current = window.setTimeout(() => setCullHud(null), 680);
+    },
+    []
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareMode, setCompareMode] = useState(false);
   const [gridMode, setGridMode] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [leftBarOpen, setLeftBarOpen] = useState(false);
+  const [treeOpen, setTreeOpen] = useState<{
+    folders: boolean;
+    projects: boolean;
+    collections: boolean;
+  }>({ folders: true, projects: true, collections: true });
   const [bottomPanelOpen, setBottomPanelOpen] = useState<boolean>(
     () => loadAppSettings().defaultBottomPanel
   );
@@ -186,6 +216,7 @@ export default function Workbench({
   } | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [showExport, setShowExport] = useState(false);
+  const [showQuickSort, setShowQuickSort] = useState(false);
   const [showContactExport, setShowContactExport] = useState(false);
   const [showPaperLayout, setShowPaperLayout] = useState(false);
   const [showEditRoll, setShowEditRoll] = useState(false);
@@ -357,22 +388,64 @@ export default function Workbench({
     };
   }, [loadPhotos, roll.id]);
 
+  const projectFolders = useMemo(() => {
+    const map = new Map<string, { path: string; name: string; count: number }>();
+    for (const p of photos) {
+      const norm = p.filePath.replace(/\\/g, "/");
+      const slash = norm.lastIndexOf("/");
+      const dir = slash > 0 ? p.filePath.slice(0, slash) : "根目录";
+      const base = dir.replace(/\\/g, "/").split("/").filter(Boolean).pop() || dir;
+      const existing = map.get(dir);
+      if (existing) existing.count += 1;
+      else map.set(dir, { path: dir, name: base, count: 1 });
+    }
+    return Array.from(map.values());
+  }, [photos]);
+
+  useEffect(() => {
+    setFolderFilter(null);
+    setMinRating(0);
+    setCullDoneBanner(false);
+    prevUnflaggedRef.current = null;
+  }, [roll.id]);
+
+  const folderScopedPhotos = useMemo(() => {
+    if (!folderFilter) return photos;
+    return photos.filter((p) => {
+      const norm = p.filePath.replace(/\\/g, "/");
+      const slash = norm.lastIndexOf("/");
+      const dir = slash > 0 ? p.filePath.slice(0, slash) : "根目录";
+      return dir === folderFilter;
+    });
+  }, [photos, folderFilter]);
+
   const counts = useMemo(() => {
     let picked = 0;
     let rejected = 0;
     let unflagged = 0;
-    for (const p of photos) {
+    for (const p of folderScopedPhotos) {
       if (p.pickStatus === "picked") picked++;
       else if (p.pickStatus === "rejected") rejected++;
       else unflagged++;
     }
-    return { all: photos.length, picked, rejected, unflagged };
-  }, [photos]);
+    return { all: folderScopedPhotos.length, picked, rejected, unflagged };
+  }, [folderScopedPhotos]);
+
+  useEffect(() => {
+    if (loading || photos.length < 2) return;
+    if (prevUnflaggedRef.current !== null && prevUnflaggedRef.current > 0 && counts.unflagged === 0) {
+      setCullDoneBanner(true);
+    }
+    prevUnflaggedRef.current = counts.unflagged;
+  }, [counts.unflagged, loading, photos.length]);
 
   const filteredPhotos = useMemo(() => {
-    if (filter === "all") return photos;
-    return photos.filter((p) => p.pickStatus === filter);
-  }, [photos, filter]);
+    return folderScopedPhotos.filter((p) => {
+      if (filter !== "all" && p.pickStatus !== filter) return false;
+      if (minRating > 0 && p.rating < minRating) return false;
+      return true;
+    });
+  }, [folderScopedPhotos, filter, minRating]);
 
   const activeIndex = useMemo(() => {
     if (!activeId) return 0;
@@ -567,6 +640,16 @@ export default function Workbench({
         setRedoStack([]);
       }
 
+      if (patch.pickStatus === "picked") flashCullHud("✓ 已标精选", "pick");
+      else if (patch.pickStatus === "rejected") flashCullHud("✕ 已标未选", "reject");
+      else if (patch.pickStatus === "unflagged") flashCullHud("已转为待选", "neutral");
+      else if (patch.rating !== undefined) {
+        flashCullHud(
+          patch.rating > 0 ? "★".repeat(patch.rating) : "已清除星级",
+          patch.rating > 0 ? "star" : "neutral"
+        );
+      }
+
       await invoke("update_photo_culling", {
         photoId: photo.id,
         pickStatus: patch.pickStatus ?? null,
@@ -575,7 +658,7 @@ export default function Workbench({
       });
       onRollUpdated();
     },
-    [onRollUpdated]
+    [onRollUpdated, flashCullHud]
   );
 
   const commitPhotoEdit = useCallback(
@@ -670,6 +753,8 @@ export default function Workbench({
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev, last]);
     setDraftEdit(null);
+    setActiveId(last.photoId);
+    flashCullHud("已撤销并回跳", "neutral");
     setPhotos((prev) =>
       prev.map((item) =>
         item.id === last.photoId
@@ -853,6 +938,44 @@ export default function Workbench({
     setOrientBanner({ message: "已一键撤销本次批量扶正" });
   };
 
+  const handleAppendFolders = async () => {
+    if (collection || isTemp || addingFolders) return;
+    try {
+      const picked = await open({
+        directory: true,
+        multiple: true,
+        title: `向项目「${roll.title}」添加 1 个或多个照片文件夹`,
+      });
+      if (!picked) return;
+      const folderPaths = Array.isArray(picked) ? picked : [picked];
+      if (folderPaths.length === 0) return;
+      setAddingFolders(true);
+      const res = await invoke<{ addedPhotos: number; addedFolders: number }>(
+        "append_folders_to_roll",
+        {
+          input: {
+            rollId: roll.id,
+            folderPaths,
+            transferMode: loadAppSettings().defaultTransferMode,
+          },
+        }
+      );
+      await loadPhotos(false);
+      onRollUpdated();
+      if (res.addedPhotos > 0) {
+        setOrientBanner({
+          message: `已向本项目添加 ${res.addedFolders} 个文件夹（共 ${res.addedPhotos} 张照片）`,
+        });
+      } else {
+        setOrientBanner({ message: "所选文件夹中的照片已存在于本项目，或未检测到支持格式" });
+      }
+    } catch (err) {
+      setOrientBanner({ message: `添加文件夹失败：${String(err)}` });
+    } finally {
+      setAddingFolders(false);
+    }
+  };
+
   const toggleArchiveRoll = async () => {
     const nextStatus = rollStatus === "archived" ? "culling" : "archived";
     setRollStatus(nextStatus);
@@ -865,6 +988,7 @@ export default function Workbench({
       if (slideshowOpen) return;
       if (
         showExport ||
+        showQuickSort ||
         showContactExport ||
         showPaperLayout ||
         showEditRoll ||
@@ -873,6 +997,7 @@ export default function Workbench({
         if (e.key === "Escape") {
           e.preventDefault();
           setShowExport(false);
+          setShowQuickSort(false);
           setShowContactExport(false);
           setShowPaperLayout(false);
           setShowEditRoll(false);
@@ -1021,12 +1146,14 @@ export default function Workbench({
 
       if (lower === "p") {
         e.preventDefault();
-        applyPhotoPatch(activePhoto, { pickStatus: "picked" });
-        advanceIfEnabled();
+        const nextPick = activePhoto.pickStatus === "picked" ? "unflagged" : "picked";
+        applyPhotoPatch(activePhoto, { pickStatus: nextPick });
+        if (nextPick !== "unflagged") advanceIfEnabled();
       } else if (lower === "x") {
         e.preventDefault();
-        applyPhotoPatch(activePhoto, { pickStatus: "rejected" });
-        advanceIfEnabled();
+        const nextPick = activePhoto.pickStatus === "rejected" ? "unflagged" : "rejected";
+        applyPhotoPatch(activePhoto, { pickStatus: nextPick });
+        if (nextPick !== "unflagged") advanceIfEnabled();
       } else if (lower === "u") {
         e.preventDefault();
         applyPhotoPatch(activePhoto, { pickStatus: "unflagged" });
@@ -1083,6 +1210,7 @@ export default function Workbench({
     gridMode,
     lightsOut,
     showExport,
+    showQuickSort,
     showContactExport,
     showPaperLayout,
     showEditRoll,
@@ -1176,6 +1304,13 @@ export default function Workbench({
         },
       },
       {
+        id: "wb-quick-sort",
+        group: "导出",
+        label: "快速分拣原片（源目录建子文件夹复制/移动）",
+        keywords: "quick sort subfolder copy move 精选 未选 待选",
+        run: () => setShowQuickSort(true),
+      },
+      {
         id: "wb-export-photos",
         group: "导出",
         label: "批量导出照片 (JPG / PNG)",
@@ -1223,7 +1358,7 @@ export default function Workbench({
       {
         id: "wb-lights-out",
         group: "视图",
-        label: lightsOut ? "关闭暗房熄灯看图" : "开启暗房熄灯看图",
+        label: lightsOut ? "关闭熄灯模式" : "开启熄灯模式",
         shortcut: "O",
         keywords: "lights out dim darkroom",
         run: () => setLightsOut((v) => !v),
@@ -1279,12 +1414,17 @@ export default function Workbench({
               className="flex h-7 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
               <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
-              胶卷库
+              项目库
             </button>
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                 {roll.title}
               </span>
+              {isTemp && (
+                <span className="rounded border border-[#E8A849]/40 bg-[#E8A849]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#E8A849]">
+                  临时打开
+                </span>
+              )}
               {roll.filmStock && (
                 <span className="hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)] sm:inline">
                   {roll.filmStock}
@@ -1303,9 +1443,9 @@ export default function Workbench({
             {(
               [
                 { key: "all", label: `全部 ${counts.all}` },
-                { key: "picked", label: `保留 ${counts.picked}` },
-                { key: "rejected", label: `废片 ${counts.rejected}` },
-                { key: "unflagged", label: `未筛 ${counts.unflagged}` },
+                { key: "picked", label: `精选 ${counts.picked}` },
+                { key: "rejected", label: `未选 ${counts.rejected}` },
+                { key: "unflagged", label: `待选 ${counts.unflagged}` },
               ] as { key: FilterKey; label: string }[]
             ).map((tab) => (
               <button
@@ -1320,6 +1460,26 @@ export default function Workbench({
                 {tab.label}
               </button>
             ))}
+            <div className="mx-0.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+            <button
+              type="button"
+              onClick={() => {
+                const order: (0 | 1 | 3 | 5)[] = [0, 1, 3, 5];
+                const next = order[(order.indexOf(minRating) + 1) % order.length];
+                setMinRating(next);
+              }}
+              title="按星级筛选（点击循环切换：不限 → ≥1★ → ≥3★ → 5★）"
+              className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+                minRating > 0
+                  ? "bg-[#E8A849]/20 text-[#E8A849]"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Star className={`h-3 w-3 ${minRating > 0 ? "fill-[#E8A849]" : ""}`} />
+              <span className="tabular-nums text-[11px]">
+                {minRating === 0 ? "星级" : minRating === 5 ? "5★" : `≥${minRating}★`}
+              </span>
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -1375,7 +1535,7 @@ export default function Workbench({
                   setEditOpen(false);
                   setGridMode((v) => !v);
                 }}
-                title="暗房接触印相网格视图 (G)"
+                title="网格视图 (G)"
                 className={`flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition ${
                   gridMode
                     ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
@@ -1511,7 +1671,7 @@ export default function Workbench({
                     >
                       <span className="flex items-center gap-2">
                         <Moon className={`h-3.5 w-3.5 ${lightsOut ? "text-[#E8A849]" : "text-[#8E8E93]"}`} />
-                        {lightsOut ? "关闭熄灯看图" : "暗房熄灯看图"}
+                        {lightsOut ? "关闭熄灯模式" : "熄灯模式"}
                       </span>
                       <span className="font-mono text-[10px] text-[#8E8E93]">O</span>
                     </button>
@@ -1527,14 +1687,25 @@ export default function Workbench({
                     >
                       <span className="flex items-center gap-2">
                         <Maximize2 className="h-3.5 w-3.5 text-[#8E8E93]" />
-                        全屏沉浸审阅
+                        全屏看图
                       </span>
                       <span className="font-mono text-[10px] text-[#8E8E93]">F</span>
                     </button>
 
-                    {!collection && (
+                    {!collection && !isTemp && (
                       <>
                         <div className="my-1 h-px bg-white/[0.08]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            handleAppendFolders();
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                        >
+                          <FolderPlus className="h-3.5 w-3.5 text-[#0A84FF]" />
+                          添加照片文件夹到本项目
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -1544,7 +1715,7 @@ export default function Workbench({
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
                         >
                           <Pencil className="h-3.5 w-3.5 text-[#8E8E93]" />
-                          编辑胶卷档案信息
+                          编辑项目档案信息
                         </button>
                         <button
                           type="button"
@@ -1559,7 +1730,7 @@ export default function Workbench({
                               rollStatus === "archived" ? "text-[#34C759]" : "text-[#8E8E93]"
                             }`}
                           />
-                          {rollStatus === "archived" ? "已归档（切回选片中）" : "标记为已归档"}
+                          {rollStatus === "archived" ? "已归档（切回进行中）" : "标记为已归档"}
                         </button>
                       </>
                     )}
@@ -1614,7 +1785,18 @@ export default function Workbench({
                     onClick={() => setExportMenuOpen(false)}
                     className="fixed inset-0 z-40"
                   />
-                  <div className="absolute right-0 top-9 z-50 w-52 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
+                  <div className="absolute right-0 top-9 z-50 w-56 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setShowQuickSort(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                    >
+                      <FolderOutput className="h-3.5 w-3.5 text-[#E8A849]" />
+                      快速分拣原片（建子文件夹）
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1668,7 +1850,7 @@ export default function Workbench({
       {leftBarOpen && !immersive && (
         <aside className="flex w-[204px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
-            <span>快速切卷 / 清单</span>
+            <span>本地文件夹与项目</span>
             <button
               type="button"
               onClick={() => setLeftBarOpen(false)}
@@ -1677,22 +1859,110 @@ export default function Workbench({
               <X className="h-3 w-3" />
             </button>
           </div>
-          <div className="flex-1 space-y-4 overflow-y-auto p-2">
+          <div className="flex-1 space-y-1 overflow-y-auto p-2">
             <div>
-              <div className="mb-1 px-1.5 text-[10px] font-medium text-[var(--text-muted)] uppercase">
-                胶卷 ({rolls.filter((r) => r.status !== "pending").length})
+              <div className="flex items-center justify-between rounded-md px-1 py-1 hover:bg-[var(--hover-bg)]">
+                <button
+                  type="button"
+                  onClick={() => setTreeOpen((t) => ({ ...t, folders: !t.folders }))}
+                  className="flex min-w-0 flex-1 items-center gap-1 text-left text-[11px] font-semibold text-[var(--text-primary)]"
+                >
+                  {treeOpen.folders ? (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  )}
+                  <span className="truncate">{roll.title}</span>
+                  <span className="ml-1 shrink-0 font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                    ({projectFolders.length})
+                  </span>
+                </button>
+                {!collection && !isTemp && (
+                  <button
+                    type="button"
+                    onClick={handleAppendFolders}
+                    disabled={addingFolders}
+                    title="向当前项目追加更多本地照片文件夹"
+                    className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#0A84FF] hover:bg-white/[0.08]"
+                  >
+                    + 添加
+                  </button>
+                )}
               </div>
-              <div className="space-y-0.5">
-                {rolls
-                  .filter((r) => r.status !== "pending")
-                  .map((r) => {
-                    const isCur = !collection && r.id === roll.id;
+
+              {treeOpen.folders && (
+                <div className="mt-0.5 ml-2.5 space-y-0.5 border-l border-[var(--border-subtle)] pl-2">
+                  <button
+                    type="button"
+                    onClick={() => setFolderFilter(null)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11.5px] transition ${
+                      folderFilter === null
+                        ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)]"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <FolderOpen className="h-3 w-3 shrink-0 text-[#E8A849]" />
+                      <span className="truncate">全部照片</span>
+                    </span>
+                    <span className="tabular-nums text-[10px] opacity-60">{photos.length}</span>
+                  </button>
+                  {projectFolders.map((f) => (
+                    <button
+                      key={f.path}
+                      type="button"
+                      title={f.path}
+                      onClick={() => setFolderFilter(f.path)}
+                      className={`flex w-full flex-col rounded-md px-2 py-1 text-left transition ${
+                        folderFilter === f.path
+                          ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
+                          : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)]"
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2 text-[11.5px]">
+                        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                          <FolderOpen className="h-3 w-3 shrink-0 opacity-70" />
+                          <span className="truncate">{f.name}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-[10px] opacity-60">
+                          {f.count}
+                        </span>
+                      </div>
+                      <span className="mt-0.5 w-full truncate pl-4 font-mono text-[9.5px] text-[var(--text-muted)]">
+                        {f.path}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setTreeOpen((t) => ({ ...t, projects: !t.projects }))}
+                className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-[11px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              >
+                {treeOpen.projects ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                )}
+                <span>所有项目</span>
+                <span className="ml-1 font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                  ({rolls.length})
+                </span>
+              </button>
+              {treeOpen.projects && (
+                <div className="mt-0.5 ml-2.5 space-y-0.5 border-l border-[var(--border-subtle)] pl-2">
+                  {rolls.map((r) => {
+                    const isCur = !collection && !isTemp && r.id === roll.id;
                     return (
                       <button
                         key={r.id}
                         type="button"
                         onClick={() => onSwitchRoll?.(r.id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11.5px] transition ${
                           isCur
                             ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
                             : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
@@ -1708,43 +1978,58 @@ export default function Workbench({
                       </button>
                     );
                   })}
-              </div>
+                </div>
+              )}
             </div>
 
             {collections.length > 0 && (
-              <div>
-                <div className="mb-1 px-1.5 text-[10px] font-medium text-[var(--text-muted)] uppercase">
-                  我的清单 ({collections.length})
-                </div>
-                <div className="space-y-0.5">
-                  {collections.map((c) => {
-                    const isCur = collection?.id === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => onSwitchCollection?.(c.id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition ${
-                          isCur
-                            ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
-                            : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          {c.isSystem ? (
-                            <Heart className="h-3 w-3 shrink-0 fill-[#FF453A] text-[#FF453A]" />
-                          ) : (
-                            <FolderHeart className="h-3 w-3 shrink-0 text-[#E8A849]" />
-                          )}
-                          <span className="truncate">{c.name}</span>
-                        </span>
-                        <span className="shrink-0 tabular-nums text-[10px] opacity-60">
-                          {c.photoCount}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTreeOpen((t) => ({ ...t, collections: !t.collections }))}
+                  className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-[11px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                >
+                  {treeOpen.collections ? (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  )}
+                  <span>我的清单</span>
+                  <span className="ml-1 font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                    ({collections.length})
+                  </span>
+                </button>
+                {treeOpen.collections && (
+                  <div className="mt-0.5 ml-2.5 space-y-0.5 border-l border-[var(--border-subtle)] pl-2">
+                    {collections.map((c) => {
+                      const isCur = collection?.id === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => onSwitchCollection?.(c.id)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11.5px] transition ${
+                            isCur
+                              ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            {c.isSystem ? (
+                              <Heart className="h-3 w-3 shrink-0 fill-[#FF453A] text-[#FF453A]" />
+                            ) : (
+                              <FolderHeart className="h-3 w-3 shrink-0 text-[#E8A849]" />
+                            )}
+                            <span className="truncate">{c.name}</span>
+                          </span>
+                          <span className="shrink-0 tabular-nums text-[10px] opacity-60">
+                            {c.photoCount}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1785,10 +2070,10 @@ export default function Workbench({
               <span className="rounded-full bg-black/65 px-3 py-1 tabular-nums text-[12px] text-[#E5E5EA] backdrop-blur-md">
                 {activeIndex + 1} / {filteredPhotos.length} ·{" "}
                 {activePhoto.pickStatus === "picked"
-                  ? "已保留"
+                  ? "精选"
                   : activePhoto.pickStatus === "rejected"
-                  ? "废片"
-                  : "未筛"}
+                  ? "未选"
+                  : "待选"}
               </span>
             )}
             <button
@@ -1804,14 +2089,31 @@ export default function Workbench({
         {loading ? (
           <div className="text-[13px] text-[#8E8E93]">正在加载胶卷底片...</div>
         ) : filteredPhotos.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 text-center">
-            <p className="text-[14px] text-[#A1A1A6]">当前筛选条件下没有照片</p>
-            <button
-              onClick={() => setFilter("all")}
-              className="rounded-full bg-white/[0.08] px-4 py-1.5 text-[12px] text-[#F5F5F7] hover:bg-white/[0.14]"
-            >
-              查看全部 {counts.all} 张
-            </button>
+          <div className="flex flex-col items-center gap-3 text-center">
+            <p className="text-[14px] text-[var(--text-secondary)]">
+              {photos.length === 0 ? "本项目尚未添加照片文件夹" : "当前筛选条件下没有照片"}
+            </p>
+            {photos.length === 0 && !collection && !isTemp ? (
+              <button
+                onClick={handleAppendFolders}
+                disabled={addingFolders}
+                className="flex items-center gap-1.5 rounded-full bg-[#0A84FF] px-5 py-2 text-[12.5px] font-medium text-white transition hover:bg-[#0A84FF]/90 disabled:opacity-45"
+              >
+                <FolderPlus className="h-4 w-4" />
+                {addingFolders ? "正在导入文件夹..." : "添加照片文件夹到本项目"}
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  setFilter("all");
+                  setMinRating(0);
+                  setFolderFilter(null);
+                }}
+                className="rounded-full bg-white/[0.08] px-4 py-1.5 text-[12px] text-[var(--text-primary)] hover:bg-white/[0.14]"
+              >
+                查看全部 {photos.length} 张
+              </button>
+            )}
           </div>
         ) : gridMode ? (
           <ContactSheet
@@ -1943,17 +2245,35 @@ export default function Workbench({
                     <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 tabular-nums text-[11px] backdrop-blur-md">
                       <span>{String(p.frameIndex).padStart(2, "0")}</span>
                       {p.pickStatus === "picked" && (
-                        <span className="text-[#30D158]">· 保留</span>
+                        <span className="text-[#30D158]">· 精选</span>
                       )}
                       {p.pickStatus === "rejected" && (
-                        <span className="text-[#FF453A]">· 废片</span>
+                        <span className="text-[#FF453A]">· 未选</span>
+                      )}
+                      {p.rating > 0 && (
+                        <span className="text-[#E8A849]">· ★{p.rating}</span>
                       )}
                     </div>
+                    {comparePhotos.length > 1 && (
+                      <button
+                        type="button"
+                        title="移出对比（淘汰此张，保留其余候选）"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCompareIds((prev) => prev.filter((id) => id !== p.id));
+                        }}
+                        className="absolute top-3 right-3 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-[#A1A1A6] backdrop-blur-md transition hover:bg-[#FF453A] hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <div className="absolute right-3 bottom-3 flex items-center gap-1.5">
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          applyPhotoPatch(p, { pickStatus: "picked" });
+                          applyPhotoPatch(p, {
+                            pickStatus: p.pickStatus === "picked" ? "unflagged" : "picked",
+                          });
                         }}
                         className={`rounded-full px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition ${
                           p.pickStatus === "picked"
@@ -1961,12 +2281,14 @@ export default function Workbench({
                             : "bg-black/70 text-[#E5E5EA] hover:bg-[#30D158]/80 hover:text-black"
                         }`}
                       >
-                        保留
+                        精选
                       </button>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          applyPhotoPatch(p, { pickStatus: "rejected" });
+                          applyPhotoPatch(p, {
+                            pickStatus: p.pickStatus === "rejected" ? "unflagged" : "rejected",
+                          });
                         }}
                         className={`rounded-full px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition ${
                           p.pickStatus === "rejected"
@@ -1974,7 +2296,7 @@ export default function Workbench({
                             : "bg-black/70 text-[#E5E5EA] hover:bg-[#FF453A]/80"
                         }`}
                       >
-                        废片
+                        未选
                       </button>
                     </div>
                   </div>
@@ -2754,23 +3076,32 @@ export default function Workbench({
 
       {!immersive && activePhoto && (
         <div
-          className={`flex h-9 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-4 text-[11.5px] transition-opacity duration-300 ${
+          className={`grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-4 text-[11.5px] transition-opacity duration-300 ${
             lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
           }`}
         >
-          <div className="flex max-w-[180px] min-w-0 items-center gap-1.5 text-[var(--text-muted)] xl:max-w-[260px]">
-            <span className="truncate font-mono text-[var(--text-secondary)]">
+          <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[var(--text-muted)]">
+            <span
+              title={activePhoto.fileName}
+              className="max-w-[140px] truncate font-mono text-[var(--text-secondary)] xl:max-w-[190px]"
+            >
               {activePhoto.fileName}
             </span>
-            <span className="hidden xl:inline">·</span>
-            <span className="hidden xl:inline">{activePhoto.fileExt}</span>
-            <span className="hidden xl:inline">·</span>
-            <span className="hidden tabular-nums xl:inline">{formatBytes(activePhoto.fileSize)}</span>
+            <span className="hidden shrink-0 xl:inline">·</span>
+            <span className="hidden shrink-0 xl:inline">{activePhoto.fileExt}</span>
+            <span className="hidden shrink-0 xl:inline">·</span>
+            <span className="hidden shrink-0 whitespace-nowrap tabular-nums xl:inline">
+              {formatBytes(activePhoto.fileSize)}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-center gap-1">
             <button
-              onClick={() => applyPhotoPatch(activePhoto, { pickStatus: "picked" })}
+              onClick={() =>
+                applyPhotoPatch(activePhoto, {
+                  pickStatus: activePhoto.pickStatus === "picked" ? "unflagged" : "picked",
+                })
+              }
               className={`flex h-6 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition ${
                 activePhoto.pickStatus === "picked"
                   ? "bg-[#34C759]/20 text-[#22A346]"
@@ -2781,11 +3112,15 @@ export default function Workbench({
                 className="h-3.5 w-3.5"
                 filled={activePhoto.pickStatus === "picked"}
               />
-              保留
+              精选
               <span className="font-mono text-[10px] opacity-60">P</span>
             </button>
             <button
-              onClick={() => applyPhotoPatch(activePhoto, { pickStatus: "rejected" })}
+              onClick={() =>
+                applyPhotoPatch(activePhoto, {
+                  pickStatus: activePhoto.pickStatus === "rejected" ? "unflagged" : "rejected",
+                })
+              }
               className={`flex h-6 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition ${
                 activePhoto.pickStatus === "rejected"
                   ? "bg-[#E5484D]/20 text-[#E5484D]"
@@ -2796,7 +3131,7 @@ export default function Workbench({
                 className="h-3.5 w-3.5"
                 filled={activePhoto.pickStatus === "rejected"}
               />
-              废片
+              未选
               <span className="font-mono text-[10px] opacity-60">X</span>
             </button>
 
@@ -2910,7 +3245,7 @@ export default function Workbench({
             </button>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+          <div className="flex shrink-0 items-center justify-end gap-1.5 text-[11px] text-[var(--text-muted)]">
             {gridMode ? (
               <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline">
                 双击任意帧进入单图 · G 退出印样
@@ -2953,7 +3288,7 @@ export default function Workbench({
                 <div className="flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
                   <button
                     type="button"
-                    title="方形观片镜"
+                    title="方形放大镜"
                     onClick={() => {
                       setLoupeShape("square");
                       try {
@@ -2971,7 +3306,7 @@ export default function Workbench({
                   </button>
                   <button
                     type="button"
-                    title="圆形光学观片镜"
+                    title="圆形放大镜"
                     onClick={() => {
                       setLoupeShape("circle");
                       try {
@@ -3047,7 +3382,7 @@ export default function Workbench({
                 <span className="tabular-nums">{formatBytes(activePhoto.fileSize)}</span>
               </span>
             )}
-            <span className="font-mono tabular-nums">观片镜 {loupeZoom.toFixed(1)}×</span>
+            <span className="font-mono tabular-nums">放大镜 {loupeZoom.toFixed(1)}×</span>
             {onOpenPalette && (
               <button
                 type="button"
@@ -3061,6 +3396,72 @@ export default function Workbench({
             )}
           </div>
         </footer>
+      )}
+
+      {cullHud && (
+        <div className="pointer-events-none fixed bottom-[172px] left-1/2 z-40 -translate-x-1/2">
+          <div
+            className={`rounded-full border px-4 py-1.5 text-[12.5px] font-semibold tracking-wide shadow-2xl backdrop-blur-xl ${
+              cullHud.tone === "pick"
+                ? "border-[#34C759]/45 bg-[#122618]/90 text-[#34C759]"
+                : cullHud.tone === "reject"
+                  ? "border-[#FF453A]/45 bg-[#2A1416]/90 text-[#FF6961]"
+                  : cullHud.tone === "star"
+                    ? "border-[#E8A849]/45 bg-[#261E10]/90 text-[#E8A849]"
+                    : "border-white/15 bg-[#1C1C20]/90 text-[#E5E5EA]"
+            }`}
+          >
+            {cullHud.text}
+          </div>
+        </div>
+      )}
+
+      {cullDoneBanner && (
+        <div className="fixed bottom-[164px] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[#34C759]/40 bg-[#181C19]/95 px-4 py-2 text-[12px] text-[#F2F2F5] shadow-2xl backdrop-blur-xl">
+          <span>
+            本轮选片已完成：精选 <strong className="text-[#34C759]">{counts.picked}</strong> 张 · 未选{" "}
+            <strong className="text-[#FF6961]">{counts.rejected}</strong> 张
+          </span>
+          {counts.picked > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("picked");
+                setCullDoneBanner(false);
+              }}
+              className="rounded-full bg-white/[0.12] px-2.5 py-0.5 text-[11.5px] font-medium text-white transition hover:bg-white/[0.2]"
+            >
+              复查精选
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCullDoneBanner(false);
+              setShowQuickSort(true);
+            }}
+            className="rounded-full bg-[#E8A849]/20 px-2.5 py-0.5 text-[11.5px] font-medium text-[#E8A849] transition hover:bg-[#E8A849]/30"
+          >
+            快速分拣
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCullDoneBanner(false);
+              setShowExport(true);
+            }}
+            className="rounded-full bg-[#0A84FF] px-3 py-0.5 text-[11.5px] font-medium text-white transition hover:bg-[#0A84FF]/90"
+          >
+            批量导出
+          </button>
+          <button
+            type="button"
+            onClick={() => setCullDoneBanner(false)}
+            className="rounded-full p-0.5 text-[#8E8E93] hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
       {orientBanner && (
@@ -3157,6 +3558,21 @@ export default function Workbench({
         />
       )}
 
+      {showQuickSort && (
+        <QuickSortModal
+          photos={photos}
+          selectedIds={selectedIds}
+          onClose={() => setShowQuickSort(false)}
+          onCompleted={async (summary, wasMove) => {
+            if (wasMove) {
+              await loadPhotos(false);
+              onRollUpdated();
+            }
+            setOrientBanner({ message: summary });
+          }}
+        />
+      )}
+
       {showExport && (
         <ExportModal
           roll={roll}
@@ -3178,7 +3594,7 @@ export default function Workbench({
             className="w-full max-w-2xl rounded-2xl border border-white/[0.12] bg-[#1E1E22]/95 p-6 shadow-2xl backdrop-blur-xl"
           >
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-[15px] font-semibold">极速选片快捷键</h3>
+              <h3 className="text-[15px] font-semibold">快捷键说明</h3>
               <button
                 onClick={() => setShowShortcuts(false)}
                 className="rounded-full p-1 text-[#8E8E93] hover:bg-white/[0.08] hover:text-white"

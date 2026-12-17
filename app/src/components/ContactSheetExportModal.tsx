@@ -21,9 +21,9 @@ interface ContactSheetExportModalProps {
 }
 
 const PAPER_THEMES = [
-  { hex: "#111114", label: "暗房黑" },
+  { hex: "#111114", label: "黑色" },
   { hex: "#FFFFFF", label: "纯白" },
-  { hex: "#F7F4EE", label: "暖棉纸" },
+  { hex: "#F7F4EE", label: "米白" },
 ];
 
 function safeSegment(raw: string): string {

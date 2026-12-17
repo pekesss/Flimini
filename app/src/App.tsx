@@ -13,6 +13,7 @@ import {
   FolderOpen,
   FolderPlus,
   Heart,
+  Image as ImageIcon,
   Info,
   PanelLeft,
   Pencil,
@@ -77,6 +78,7 @@ export default function App() {
   const [rolls, setRolls] = useState<RollSummary[]>([]);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
   const [openRollId, setOpenRollId] = useState<string | null>(null);
+  const [openTempRoll, setOpenTempRoll] = useState<RollSummary | null>(null);
   const [openCollectionId, setOpenCollectionId] = useState<string | null>(null);
   const [creatingCol, setCreatingCol] = useState(false);
   const [newColName, setNewColName] = useState("");
@@ -197,9 +199,32 @@ export default function App() {
   }, [rolls, activeNav, query]);
 
   const handleCreateRoll = async (input: CreateRollInput) => {
-    await invoke<string>("create_roll", { input });
+    const newId = await invoke<string>("create_roll", { input });
     await refreshRolls();
-    showToast(`已创建待冲扫档案「${input.title}」`);
+    setOpenRollId(newId);
+    showToast(`已新建项目「${input.title}」，可随时添加照片文件夹`);
+  };
+
+  const handleOpenTempPhotos = async () => {
+    try {
+      const selected = await open({
+        multiple: true,
+        directory: false,
+        title: "打开 1 张或多张图片（不建项目、退出自动清理）",
+        filters: [
+          { name: "照片文件", extensions: ["jpg", "jpeg", "png", "bmp", "tif", "tiff"] },
+        ],
+      });
+      if (!selected) return;
+      const paths = Array.isArray(selected) ? selected : [selected];
+      if (paths.length === 0) return;
+      const tempRoll = await invoke<RollSummary>("open_temp_photos", { filePaths: paths });
+      setOpenRollId(null);
+      setOpenCollectionId(null);
+      setOpenTempRoll(tempRoll);
+    } catch (err) {
+      showToast(`打开照片失败：${String(err)}`);
+    }
   };
 
   const handlePickFolder = async (bindRollId?: string | null) => {
@@ -227,14 +252,17 @@ export default function App() {
   };
 
   const handleImportFolder = async (input: ImportFolderInput) => {
-    await invoke<string>("import_folder_to_roll", { input });
+    const rollId = await invoke<string>("import_folder_to_roll", { input });
     await refreshRolls();
+    setOpenCollectionId(null);
+    setOpenTempRoll(null);
+    setOpenRollId(rollId);
     showToast(
       input.transferMode === "move"
-        ? "已逐张校验并安全转移到胶片总库！"
+        ? "项目已创建并校验转移至总库"
         : input.transferMode === "copy"
-        ? "已安全复制到胶片总库！"
-        : "文件夹已原地只读导入"
+        ? "项目已创建并复制到总库"
+        : "项目文件夹已原地只读导入"
     );
   };
 
@@ -277,9 +305,9 @@ export default function App() {
   };
 
   const navItems: { key: NavKey; label: string; icon: typeof Film; count: number }[] = [
-    { key: "all", label: "全部胶卷", icon: Film, count: counts.all },
-    { key: "pending", label: "待冲扫", icon: Clock, count: counts.pending },
-    { key: "culling", label: "选片中", icon: SlidersHorizontal, count: counts.culling },
+    { key: "all", label: "全部项目", icon: Film, count: counts.all },
+    { key: "pending", label: "待添加照片", icon: Clock, count: counts.pending },
+    { key: "culling", label: "进行中", icon: SlidersHorizontal, count: counts.culling },
     { key: "archived", label: "已归档", icon: Archive, count: counts.archived },
     { key: "favorites", label: "我的精选", icon: Heart, count: counts.favorites },
   ];
@@ -356,7 +384,18 @@ export default function App() {
         setSettingsTab((prev) => (prev ? null : "general"));
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !openRollId && !openCollectionId) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        handleOpenTempPhotos();
+        return;
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "b" &&
+        !openRollId &&
+        !openCollectionId &&
+        !openTempRoll
+      ) {
         e.preventDefault();
         setSidebarOpen((v) => !v);
       }
@@ -382,17 +421,25 @@ export default function App() {
     } else {
       list.push(
         {
+          id: "home-temp-open",
+          group: "快捷",
+          label: "打开图片（单张或多张，不建项目）",
+          shortcut: "Ctrl+O",
+          keywords: "temp quick open photo image",
+          run: () => handleOpenTempPhotos(),
+        },
+        {
           id: "home-new-roll",
-          group: "胶卷库",
-          label: "记一卷（寄前预建档）",
-          keywords: "new roll create",
+          group: "项目库",
+          label: "新建项目（可后续添加多个文件夹）",
+          keywords: "new project roll create",
           run: () => setShowNewRoll(true),
         },
         {
           id: "home-import",
-          group: "胶卷库",
-          label: "导入本地冲扫文件夹",
-          keywords: "import folder scan",
+          group: "项目库",
+          label: "导入照片文件夹为新项目",
+          keywords: "import folder project scan",
           run: () => handlePickFolder(null),
         },
         {
@@ -449,7 +496,7 @@ export default function App() {
       {
         id: "open-settings",
         group: "系统",
-        label: "打开设置中心（外观 / 观片器 / 总库 / 导出 / 快捷键）",
+        label: "打开设置中心（外观 / 放大镜 / 总库 / 导出 / 快捷键）",
         shortcut: "Ctrl+,",
         keywords: "settings preferences library root export",
         run: () => setSettingsTab("general"),
@@ -465,6 +512,64 @@ export default function App() {
 
     return list;
   }, [wbPaletteCommands, openRollId, openCollectionId, sidebarOpen, rolls, collections, refreshRolls]);
+
+  if (openTempRoll) {
+    return (
+      <>
+        <Workbench
+          roll={openTempRoll}
+          rolls={rolls}
+          collections={collections}
+          history={historyOptions}
+          appSettings={appSettings}
+          libraryRoot={libraryConfig?.libraryRoot ?? null}
+          onBack={() => {
+            const tid = openTempRoll.id;
+            setOpenTempRoll(null);
+            setWbPaletteCommands([]);
+            invoke("delete_roll", { rollId: tid }).catch(() => {});
+          }}
+          onSwitchRoll={(id) => {
+            const tid = openTempRoll.id;
+            setOpenTempRoll(null);
+            invoke("delete_roll", { rollId: tid }).catch(() => {});
+            setOpenCollectionId(null);
+            setOpenRollId(id);
+          }}
+          onSwitchCollection={(id) => {
+            const tid = openTempRoll.id;
+            setOpenTempRoll(null);
+            invoke("delete_roll", { rollId: tid }).catch(() => {});
+            setOpenRollId(null);
+            setOpenCollectionId(id);
+          }}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onRegisterCommands={setWbPaletteCommands}
+          onRollUpdated={refreshRolls}
+        />
+        {paletteOpen && (
+          <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
+        )}
+        {settingsTab && (
+          <SettingsModal
+            initialTab={settingsTab}
+            theme={theme}
+            onChangeTheme={setTheme}
+            settings={appSettings}
+            onChangeSettings={handleUpdateSettings}
+            libraryConfig={libraryConfig}
+            onLibraryRootSaved={(root) => {
+              if (libraryConfig) setLibraryConfig({ ...libraryConfig, libraryRoot: root });
+              showToast(`胶片总库已设为：${root}`);
+            }}
+            onImportDiscovered={handleImportDiscoveredInLibrary}
+            coreVersion={coreStatus?.version ?? "0.1.0"}
+            onClose={() => setSettingsTab(null)}
+          />
+        )}
+      </>
+    );
+  }
 
   if (activeOpenRoll) {
     return (
@@ -871,18 +976,26 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             <button
+              onClick={handleOpenTempPhotos}
+              title="打开 1 张或多张图片看图/调色/导出，不建项目 (Ctrl+O)"
+              className="metal-bevel flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.6} />
+              打开图片
+            </button>
+            <button
               onClick={() => setShowNewRoll(true)}
               className="metal-bevel flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
-              记一卷
+              新建项目
             </button>
             <button
               onClick={() => handlePickFolder(null)}
               className="flex h-7 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3 text-[12px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
             >
               <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.8} />
-              导入文件夹
+              导入项目
             </button>
             <div className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
             <WindowControls />
@@ -934,11 +1047,7 @@ export default function App() {
                   <div
                     key={roll.id}
                     onClick={() => {
-                      if (isPending) {
-                        handlePickFolder(roll.id);
-                      } else {
-                        setOpenRollId(roll.id);
-                      }
+                      setOpenRollId(roll.id);
                     }}
                     className="metal-bevel group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition duration-200 hover:border-[var(--border-strong)]"
                   >
@@ -971,7 +1080,7 @@ export default function App() {
                           <div className="flex h-full w-full items-center justify-center text-[11.5px] text-[var(--text-muted)]">
                             {cacheProgress[roll.id]
                               ? `后台缓存中 ${cacheProgress[roll.id].done}/${cacheProgress[roll.id].total}`
-                              : "点击进入极速选片台"}
+                              : "点击打开项目"}
                           </div>
                         )}
                         {cacheProgress[roll.id] && (

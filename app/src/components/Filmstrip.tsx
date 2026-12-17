@@ -75,9 +75,7 @@ const ThumbCard = React.memo(function ThumbCard({
             alt=""
             decoding="async"
             style={{ transform: `rotate(${photo.rotation}deg)` }}
-            className={`h-full w-full object-cover ${
-              photo.pickStatus === "rejected" ? "opacity-30 grayscale" : "opacity-100"
-            }`}
+            className="h-full w-full object-cover opacity-100"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-[#5C5C64]">

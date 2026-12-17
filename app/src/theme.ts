@@ -9,10 +9,10 @@ export interface ThemePreset {
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
-  { id: "darkroom", label: "暗房曜石", swatch: "#0E0E11", ring: "#3F3F46", isLight: false },
-  { id: "graphite", label: "苹果深空灰", swatch: "#232329", ring: "#52525B", isLight: false },
-  { id: "light", label: "纯净浅白", swatch: "#F5F5F7", ring: "#C7C7CC", isLight: true },
-  { id: "paper", label: "暖纸画廊", swatch: "#EFEAE0", ring: "#C8BFA8", isLight: true },
+  { id: "darkroom", label: "深黑", swatch: "#0E0E11", ring: "#3F3F46", isLight: false },
+  { id: "graphite", label: "深灰", swatch: "#232329", ring: "#52525B", isLight: false },
+  { id: "light", label: "浅白", swatch: "#F5F5F7", ring: "#C7C7CC", isLight: true },
+  { id: "paper", label: "米白", swatch: "#EFEAE0", ring: "#C8BFA8", isLight: true },
 ];
 
 const STORAGE_KEY = "flimini.theme";

@@ -19,7 +19,7 @@ export interface SetLibraryResult {
 
 export type TransferMode = "move" | "copy" | "reference";
 
-export type RollStatus = "pending" | "culling" | "archived";
+export type RollStatus = "pending" | "culling" | "archived" | "temp";
 
 export interface RollSummary {
   id: string;

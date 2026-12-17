@@ -105,18 +105,18 @@ const BORDER_STYLES: { key: BorderStyle; label: string }[] = [
 
 const WATERMARK_STYLES: { key: WatermarkStyle; label: string }[] = [
   { key: "split_bar", label: "极简双栏" },
-  { key: "gallery", label: "画廊卡纸" },
+  { key: "gallery", label: "留白卡纸" },
   { key: "polaroid", label: "拍立得宽底" },
   { key: "sprocket_135", label: "135 齿孔底片" },
   { key: "rebate_120", label: "120 中画幅底片" },
-  { key: "film_rebate", label: "暗房边码" },
+  { key: "film_rebate", label: "底片边码" },
   { key: "editorial", label: "杂志题注" },
 ];
 
 const PAPER_COLORS: { hex: string; label: string }[] = [
   { hex: "#FFFFFF", label: "纯白" },
-  { hex: "#F7F4EE", label: "暖棉纸" },
-  { hex: "#121212", label: "暗房黑" },
+  { hex: "#F7F4EE", label: "米白" },
+  { hex: "#121212", label: "黑色" },
 ];
 
 function safeFolderSegment(raw: string): string {

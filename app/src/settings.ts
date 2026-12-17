@@ -19,7 +19,7 @@ export interface AppSettings {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultSidebarOpen: true,
   defaultBottomPanel: true,
-  autoAdvance: false,
+  autoAdvance: true,
   loupeShape: "square",
   defaultLoupeZoom: 4,
   slideshowIntervalSec: 3,

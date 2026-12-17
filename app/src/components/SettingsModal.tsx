@@ -43,7 +43,7 @@ interface SettingsModalProps {
 
 const CATEGORIES: { id: SettingsTab; label: string; icon: typeof Settings }[] = [
   { id: "general", label: "常用与外观", icon: Palette },
-  { id: "culling", label: "选片与观片器", icon: Eye },
+  { id: "culling", label: "选片与放大镜", icon: Eye },
   { id: "library", label: "胶片总库与存储", icon: HardDrive },
   { id: "export", label: "导出与印样默认", icon: Download },
   { id: "shortcuts", label: "快捷键速查", icon: Keyboard },
@@ -57,12 +57,12 @@ const SHORTCUTS_LIST = [
   { group: "全局与布局", key: "Ctrl + J", desc: "展开 / 收起底部 35mm 电影胶片带" },
   { group: "全局与布局", key: "E", desc: "展开 / 收起右侧调色与裁剪面板" },
   { group: "选片与标记", key: "← / →", desc: "上一张 / 下一张" },
-  { group: "选片与标记", key: "P / X / U", desc: "保留 / 废片 / 清除标记" },
+  { group: "选片与标记", key: "P / X / U", desc: "精选 / 未选 / 清除标记（待选）" },
   { group: "选片与标记", key: "1 ~ 5 / 0", desc: "打 1～5 星 / 清除星级" },
   { group: "选片与标记", key: "Ctrl / Shift + 点击", desc: "底片带多选 / 区间连选" },
-  { group: "暗房视图", key: "左键长按 / Space", desc: "光学观片镜放大查焦点（滚轮调倍率）" },
-  { group: "暗房视图", key: "G / C / Y", desc: "网格印相 / 多图对比 / 同图前后对比" },
-  { group: "暗房视图", key: "O / S / F", desc: "暗房熄灯 / 60fps 全屏幻灯片 / 全屏沉浸" },
+  { group: "看图视图", key: "左键长按 / Space", desc: "放大镜查焦点（滚轮调倍率）" },
+  { group: "看图视图", key: "G / C / Y", desc: "网格视图 / 多图对比 / 同图前后对比" },
+  { group: "看图视图", key: "O / S / F", desc: "熄灯模式 / 幻灯机放映 / 全屏看图" },
   { group: "编辑与导出", key: "L / R / \\", desc: "逆时针旋转 / 顺时针旋转 / 按住对比原片" },
   { group: "编辑与导出", key: "Ctrl + Z / Ctrl + E", desc: "撤销上一步 / 批量导出照片" },
 ];
@@ -274,7 +274,7 @@ export default function SettingsModal({
                 <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
                   常用与外观
                 </h3>
-                {matches("主题 配色 暗房 浅白 暖纸 深空灰 theme appearance") && (
+                {matches("主题 配色 深黑 浅白 米白 深灰 theme appearance") && (
                   <SettingRow
                     title="界面主题配色"
                     desc="切换工作台与胶卷库的整体明暗材质，实时生效。"
@@ -329,12 +329,12 @@ export default function SettingsModal({
             {showSection("culling") && (
               <section className="mb-7">
                 <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
-                  选片与观片器
+                  选片与放大镜
                 </h3>
                 {matches("自动前进 选片 保留 废片 星级 auto advance") && (
                   <SettingRow
                     title="选片自动前进（Auto-Advance）"
-                    desc="按 P 保留、X 废片或 1～5 打星后，自动跳转到下一张底片。"
+                    desc="按 P 精选、X 未选或 1～5 打星后，自动跳转到下一张底片。"
                   >
                     <ToggleSwitch
                       checked={settings.autoAdvance}
@@ -344,7 +344,7 @@ export default function SettingsModal({
                 )}
                 {matches("放大镜 观片镜 方形 圆形 loupe shape") && (
                   <SettingRow
-                    title="光学观片镜外观形状"
+                    title="放大镜外观形状"
                     desc="按住左键或 Space 查焦点时使用的取景镜框样式。"
                   >
                     <div className="flex items-center gap-1.5">
@@ -372,7 +372,7 @@ export default function SettingsModal({
                 )}
                 {matches("放大镜 倍率 缩放 zoom loupe") && (
                   <SettingRow
-                    title="默认观片镜放大倍率"
+                    title="默认放大镜倍率"
                     desc="打开选片台时的初始查焦点倍率（看图时仍可用鼠标滚轮随时微调）。"
                   >
                     <div className="flex items-center gap-1">
@@ -396,7 +396,7 @@ export default function SettingsModal({
                 {matches("幻灯机 风格 转盘 禄来 哈苏 projector style") && (
                   <SettingRow
                     title="幻灯机放映风格"
-                    desc="选择暗房幻灯机的机械过片质感与光学换片方式。"
+                    desc="选择幻灯机的过片样式与切换效果。"
                   >
                     <div className="flex items-center gap-1">
                       {(
@@ -616,9 +616,9 @@ export default function SettingsModal({
                     <div className="flex items-center gap-1.5">
                       {(
                         [
-                          { hex: "#F7F4EE", label: "暖棉纸" },
+                          { hex: "#F7F4EE", label: "米白" },
                           { hex: "#FFFFFF", label: "纯白" },
-                          { hex: "#111114", label: "暗房黑" },
+                          { hex: "#111114", label: "黑色" },
                         ] as const
                       ).map((p) => (
                         <button
@@ -689,7 +689,7 @@ export default function SettingsModal({
                       </span>
                     </div>
                     <p className="mt-0.5 text-[12px] text-[#8E8E93]">
-                      纯本地胶片暗房选片、轻修、印样与排版桌面端
+                      本地胶片选片、修图、印样与排版工具
                     </p>
                   </div>
                 </div>

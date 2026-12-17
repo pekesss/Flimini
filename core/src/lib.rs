@@ -561,6 +561,7 @@ fn list_rolls(state: State<AppDb>) -> Result<Vec<RollSummary>, String> {
                 COALESCE(GROUP_CONCAT(DISTINCT p.file_ext), '') AS formats_csv
              FROM rolls r
              LEFT JOIN photos p ON p.roll_id = r.id
+             WHERE r.status != 'temp'
              GROUP BY r.id
              ORDER BY r.updated_at DESC",
         )
@@ -739,6 +740,286 @@ async fn import_folders_batch(
     })
     .await
     .map_err(|e| format!("批量导入任务失败: {e}"))?
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppendFoldersInput {
+    roll_id: String,
+    folder_paths: Vec<String>,
+    transfer_mode: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppendFoldersResult {
+    added_photos: usize,
+    added_folders: usize,
+}
+
+#[tauri::command]
+async fn append_folders_to_roll(
+    app: AppHandle,
+    input: AppendFoldersInput,
+) -> Result<AppendFoldersResult, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<AppendFoldersResult, String> {
+        let state = app.state::<AppDb>();
+        let discovered = discover_roll_folders(&input.folder_paths)?;
+        let folders_to_add = if discovered.is_empty() {
+            input.folder_paths.iter().map(PathBuf::from).collect::<Vec<_>>()
+        } else {
+            discovered
+        };
+        if folders_to_add.is_empty() {
+            return Err("未在所选目录中检测到支持的照片文件".to_string());
+        }
+
+        let library_root: Option<PathBuf> = {
+            let conn = state.conn.lock().map_err(|e| e.to_string())?;
+            get_setting(&conn, "library_root").map(PathBuf::from)
+        };
+        let mode = input
+            .transfer_mode
+            .as_deref()
+            .unwrap_or("reference")
+            .to_lowercase();
+
+        let mut added_photos = 0usize;
+        let mut added_folders = 0usize;
+        let mut warm_items: Vec<(String, PathBuf)> = Vec::new();
+        let mut first_final_dir: Option<String> = None;
+
+        for raw_dir in folders_to_add {
+            let scanned = scan_folder_readonly(&raw_dir)?;
+            if scanned.is_empty() {
+                continue;
+            }
+            let already_in_lib = library_root
+                .as_ref()
+                .map(|root| is_inside_dir(&raw_dir, root))
+                .unwrap_or(false);
+
+            let (final_dir, final_files) =
+                if (mode == "move" || mode == "copy") && !already_in_lib {
+                    let lib_root = library_root
+                        .as_ref()
+                        .ok_or_else(|| "请先设置胶片总库目录，再使用转移或复制功能".to_string())?;
+                    let folder_label = raw_dir
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Roll");
+                    let target_dir = allocate_unique_roll_dir(lib_root, folder_label);
+                    let delete_source = mode == "move";
+                    let transferred = transfer_roll_files_safely(
+                        &raw_dir,
+                        &target_dir,
+                        &scanned,
+                        delete_source,
+                    )?;
+                    (target_dir, transferred)
+                } else {
+                    (raw_dir.clone(), scanned)
+                };
+
+            if first_final_dir.is_none() {
+                first_final_dir = Some(final_dir.to_string_lossy().to_string());
+            }
+
+            let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+            let existing_paths: HashSet<String> = {
+                let mut stmt = tx
+                    .prepare("SELECT file_path FROM photos WHERE roll_id = ?1")
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map(params![input.roll_id], |r| r.get::<_, String>(0))
+                    .map_err(|e| e.to_string())?;
+                rows.filter_map(|r| r.ok()).collect()
+            };
+
+            let mut next_frame: i64 = tx
+                .query_row(
+                    "SELECT COALESCE(MAX(frame_index), 0) FROM photos WHERE roll_id = ?1",
+                    params![input.roll_id],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0)
+                + 1;
+
+            let mut folder_added = 0usize;
+            {
+                let mut insert_stmt = tx
+                    .prepare(
+                        "INSERT INTO photos (id, roll_id, file_path, file_name, file_ext, file_size, frame_index)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    )
+                    .map_err(|e| e.to_string())?;
+                for file in final_files {
+                    if existing_paths.contains(&file.path) {
+                        continue;
+                    }
+                    let pid = Uuid::new_v4().to_string();
+                    insert_stmt
+                        .execute(params![
+                            pid,
+                            input.roll_id,
+                            file.path,
+                            file.name,
+                            file.ext,
+                            file.size as i64,
+                            next_frame,
+                        ])
+                        .map_err(|e| e.to_string())?;
+                    warm_items.push((pid, PathBuf::from(file.path)));
+                    next_frame += 1;
+                    folder_added += 1;
+                }
+            }
+
+            let now = Utc::now().to_rfc3339();
+            tx.execute(
+                "UPDATE rolls
+                 SET status = CASE WHEN status = 'pending' THEN 'culling' ELSE status END,
+                     folder_path = COALESCE(folder_path, ?1),
+                     updated_at = ?2
+                 WHERE id = ?3",
+                params![first_final_dir, now, input.roll_id],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+
+            if folder_added > 0 {
+                added_photos += folder_added;
+                added_folders += 1;
+            }
+        }
+
+        if !warm_items.is_empty() {
+            spawn_warm_roll_job(
+                app.clone(),
+                state.cache_dir.clone(),
+                input.roll_id.clone(),
+                warm_items,
+            );
+        }
+
+        Ok(AppendFoldersResult {
+            added_photos,
+            added_folders,
+        })
+    })
+    .await
+    .map_err(|e| format!("追加项目文件夹失败: {e}"))?
+}
+
+#[tauri::command]
+async fn open_temp_photos(
+    app: AppHandle,
+    file_paths: Vec<String>,
+) -> Result<RollSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<RollSummary, String> {
+        let state = app.state::<AppDb>();
+        let mut valid_files: Vec<(PathBuf, String, String, u64)> = Vec::new();
+        for raw in file_paths {
+            let p = PathBuf::from(&raw);
+            if !p.is_file() {
+                continue;
+            }
+            let ext = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_uppercase())
+                .unwrap_or_default();
+            if !matches!(ext.as_str(), "JPG" | "JPEG" | "PNG" | "BMP" | "TIF" | "TIFF") {
+                continue;
+            }
+            let file_name = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("photo")
+                .to_string();
+            let file_size = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            valid_files.push((p, file_name, ext, file_size));
+        }
+        if valid_files.is_empty() {
+            return Err("未选择支持的照片文件（JPG / PNG / BMP / TIFF）".to_string());
+        }
+
+        let roll_id = format!("temp_{}", Uuid::new_v4());
+        let now = Utc::now().to_rfc3339();
+        let title = if valid_files.len() == 1 {
+            valid_files[0].1.clone()
+        } else {
+            format!("打开的图片（{} 张）", valid_files.len())
+        };
+        let mut warm_items: Vec<(String, PathBuf)> = Vec::new();
+        let mut formats_set: BTreeSet<String> = BTreeSet::new();
+
+        {
+            let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT INTO rolls (id, title, film_stock, camera, lens, lab_name, scan_format, scene_notes, status, folder_path, created_at, updated_at)
+                 VALUES (?1, ?2, '', '', '', '', '', '', 'temp', NULL, ?3, ?4)",
+                params![roll_id, title, now, now],
+            )
+            .map_err(|e| e.to_string())?;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO photos (id, roll_id, file_path, file_name, file_ext, file_size, frame_index)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    )
+                    .map_err(|e| e.to_string())?;
+                for (idx, (p, fname, ext, fsize)) in valid_files.iter().enumerate() {
+                    let pid = Uuid::new_v4().to_string();
+                    stmt.execute(params![
+                        pid,
+                        roll_id,
+                        p.to_string_lossy().to_string(),
+                        fname,
+                        ext,
+                        *fsize as i64,
+                        (idx + 1) as i64,
+                    ])
+                    .map_err(|e| e.to_string())?;
+                    formats_set.insert(ext.clone());
+                    warm_items.push((pid, p.clone()));
+                }
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+        }
+
+        spawn_warm_roll_job(
+            app.clone(),
+            state.cache_dir.clone(),
+            roll_id.clone(),
+            warm_items,
+        );
+
+        Ok(RollSummary {
+            id: roll_id,
+            title,
+            film_stock: String::new(),
+            camera: String::new(),
+            lens: String::new(),
+            lab_name: String::new(),
+            scan_format: String::new(),
+            scene_notes: String::new(),
+            status: "temp".to_string(),
+            folder_path: None,
+            total_photos: valid_files.len() as i64,
+            picked_count: 0,
+            rejected_count: 0,
+            formats: formats_set.into_iter().collect(),
+            cover_thumbs: Vec::new(),
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    })
+    .await
+    .map_err(|e| format!("临时打开照片失败: {e}"))?
 }
 
 #[tauri::command]
@@ -1970,6 +2251,161 @@ fn update_roll_meta(state: State<AppDb>, input: UpdateRollMetaInput) -> Result<(
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickSortRequest {
+    photo_ids: Vec<String>,
+    subfolder_name: String,
+    mode: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickSortResult {
+    processed: usize,
+    skipped: usize,
+    target_dirs: Vec<String>,
+}
+
+#[tauri::command]
+async fn quick_sort_photos(
+    state: State<'_, AppDb>,
+    request: QuickSortRequest,
+) -> Result<QuickSortResult, String> {
+    let db_path = state.path.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<QuickSortResult, String> {
+        let clean_sub: String = request
+            .subfolder_name
+            .trim()
+            .chars()
+            .map(|c| {
+                if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let clean_sub = clean_sub.trim_matches(|c| c == '.' || c == ' ').to_string();
+        if clean_sub.is_empty() {
+            return Err("子文件夹名称不能为空".to_string());
+        }
+        if request.photo_ids.is_empty() {
+            return Err("当前范围没有可分拣的照片".to_string());
+        }
+        let is_move = request.mode.eq_ignore_ascii_case("move");
+
+        let mut conn = Connection::open(&db_path).map_err(|e| e.to_string())?;
+        let mut records: Vec<(String, String, String)> = Vec::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT id, file_path, file_name FROM photos WHERE id = ?1")
+                .map_err(|e| e.to_string())?;
+            for pid in &request.photo_ids {
+                if let Ok(row) = stmt.query_row(params![pid], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+                }) {
+                    records.push(row);
+                }
+            }
+        }
+
+        let mut processed = 0usize;
+        let mut skipped = 0usize;
+        let mut target_dirs_set: BTreeSet<String> = BTreeSet::new();
+        let mut path_updates: Vec<(String, String)> = Vec::new();
+
+        for (pid, src_str, fname) in records {
+            let src = PathBuf::from(&src_str);
+            if !src.is_file() {
+                skipped += 1;
+                continue;
+            }
+            let Some(parent) = src.parent() else {
+                skipped += 1;
+                continue;
+            };
+            if parent
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case(&clean_sub))
+                .unwrap_or(false)
+            {
+                skipped += 1;
+                continue;
+            }
+
+            let target_dir = parent.join(&clean_sub);
+            fs::create_dir_all(&target_dir)
+                .map_err(|e| format!("创建子文件夹 {} 失败: {e}", target_dir.display()))?;
+            target_dirs_set.insert(target_dir.to_string_lossy().to_string());
+
+            let mut dst = target_dir.join(&fname);
+            if dst.exists() {
+                let stem = Path::new(&fname)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("photo");
+                let ext = Path::new(&fname)
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                let mut suffix = 2u32;
+                loop {
+                    let cand_name = if ext.is_empty() {
+                        format!("{stem}_{suffix}")
+                    } else {
+                        format!("{stem}_{suffix}.{ext}")
+                    };
+                    let cand = target_dir.join(cand_name);
+                    if !cand.exists() {
+                        dst = cand;
+                        break;
+                    }
+                    suffix += 1;
+                }
+            }
+
+            let src_len = fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
+            let copied = fs::copy(&src, &dst)
+                .map_err(|e| format!("复制 {} 失败: {e}", fname))?;
+            if copied != src_len {
+                let _ = fs::remove_file(&dst);
+                return Err(format!("文件 {} 字节校验不一致，已中止操作以保护原片", fname));
+            }
+
+            if is_move {
+                fs::remove_file(&src)
+                    .map_err(|e| format!("移动后清理原路径 {} 失败: {e}", fname))?;
+                path_updates.push((pid, dst.to_string_lossy().to_string()));
+            }
+            processed += 1;
+        }
+
+        if !path_updates.is_empty() {
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            {
+                let mut upd = tx
+                    .prepare("UPDATE photos SET file_path = ?1 WHERE id = ?2")
+                    .map_err(|e| e.to_string())?;
+                for (pid, new_path) in path_updates {
+                    upd.execute(params![new_path, pid])
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+        }
+
+        Ok(QuickSortResult {
+            processed,
+            skipped,
+            target_dirs: target_dirs_set.into_iter().collect(),
+        })
+    })
+    .await
+    .map_err(|e| format!("快速分拣任务失败: {e}"))?
+}
+
 #[tauri::command]
 fn delete_roll(state: State<AppDb>, roll_id: String) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
@@ -2007,6 +2443,8 @@ pub fn run() {
             inspect_folders_batch,
             import_folder_to_roll,
             import_folders_batch,
+            append_folders_to_roll,
+            open_temp_photos,
             warm_roll_cache,
             list_roll_photos,
             get_photo_cached_path,
@@ -2033,6 +2471,7 @@ pub fn run() {
             remove_photos_from_collection,
             export_contact_sheet,
             export_paper_layout,
+            quick_sort_photos,
             update_roll_meta,
             delete_roll
         ])

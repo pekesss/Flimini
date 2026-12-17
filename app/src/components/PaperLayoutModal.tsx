@@ -47,10 +47,10 @@ const PAPER_PRESETS: PaperPreset[] = [
 
 const PAPER_COLORS = [
   { hex: "#FFFFFF", label: "纯白" },
-  { hex: "#F7F4EE", label: "暖棉纸" },
-  { hex: "#ECEAE4", label: "美术灰" },
-  { hex: "#141417", label: "暗房黑" },
-  { hex: "#1C201D", label: "橄榄墨" },
+  { hex: "#F7F4EE", label: "米白" },
+  { hex: "#ECEAE4", label: "浅灰" },
+  { hex: "#141417", label: "黑色" },
+  { hex: "#1C201D", label: "深绿" },
 ];
 
 const TEXT_COLORS = ["#1A1A1A", "#5A5750", "#8C6B32", "#F5F5F7", "#A8A59E", "#E5A93B"];
@@ -779,7 +779,7 @@ export default function PaperLayoutModal({
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { id: "gallery", label: "单图画廊" },
+                    { id: "gallery", label: "单图留白" },
                     { id: "pair", label: "双图并排" },
                     { id: "magazine", label: "杂志三图" },
                     { id: "grid4", label: "四宫格" },

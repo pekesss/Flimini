@@ -82,9 +82,7 @@ const ContactCard = React.memo(function ContactCard({
             loading="lazy"
             decoding="async"
             style={{ transform: `rotate(${photo.rotation}deg)` }}
-            className={`h-full w-full object-contain transition-transform duration-200 ${
-              photo.pickStatus === "rejected" ? "opacity-30 grayscale" : "opacity-100"
-            }`}
+            className="h-full w-full object-contain opacity-100 transition-transform duration-200"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center font-mono text-[11px] text-[#5C5C64]">
@@ -112,7 +110,7 @@ const ContactCard = React.memo(function ContactCard({
           <div className="pointer-events-auto flex items-center gap-1">
             <button
               type="button"
-              title="保留 (P)"
+              title="精选 (P)"
               onClick={(e) => {
                 e.stopPropagation();
                 onQuickPick(photo, photo.pickStatus === "picked" ? "unflagged" : "picked");
@@ -127,7 +125,7 @@ const ContactCard = React.memo(function ContactCard({
             </button>
             <button
               type="button"
-              title="废片 (X)"
+              title="未选 (X)"
               onClick={(e) => {
                 e.stopPropagation();
                 onQuickPick(photo, photo.pickStatus === "rejected" ? "unflagged" : "rejected");

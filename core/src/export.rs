@@ -7,7 +7,7 @@ use fast_image_resize::images::Image;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
-use image::{DynamicImage, ImageEncoder, ImageReader, Rgb, RgbImage};
+use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Rgb, RgbImage};
 use little_exif::exif_tag::ExifTag;
 use little_exif::metadata::Metadata;
 use rayon::prelude::*;
@@ -476,11 +476,14 @@ fn export_single_photo(
     seq_num: usize,
 ) -> Result<String, String> {
     let src_path = Path::new(&job.file_path);
-    let img: DynamicImage = ImageReader::open(src_path)
+    let mut decoder = ImageReader::open(src_path)
         .map_err(|e| format!("打开原片 {} 失败: {e}", job.file_name))?
         .with_guessed_format()
         .map_err(|e| format!("识别格式失败: {e}"))?
-        .decode()
+        .into_decoder()
+        .map_err(|e| format!("初始化解码器 {} 失败: {e}", job.file_name))?;
+    let icc_profile = decoder.icc_profile().ok().flatten();
+    let img: DynamicImage = DynamicImage::from_decoder(decoder)
         .map_err(|e| format!("解码 {} 失败: {e}", job.file_name))?;
 
     let edit: PhotoEditParams =
@@ -563,7 +566,10 @@ fn export_single_photo(
         let file = File::create(&dst_path).map_err(|e| format!("创建导出文件失败: {e}"))?;
         let mut writer = BufWriter::new(file);
         if ext == "png" {
-            let encoder = PngEncoder::new(&mut writer);
+            let mut encoder = PngEncoder::new(&mut writer);
+            if let Some(icc) = icc_profile {
+                let _ = encoder.set_icc_profile(icc);
+            }
             encoder
                 .write_image(
                     final_rgb.as_raw(),
@@ -574,6 +580,9 @@ fn export_single_photo(
                 .map_err(|e| format!("PNG 编码失败: {e}"))?;
         } else {
             let mut encoder = JpegEncoder::new_with_quality(&mut writer, opts.quality.clamp(60, 100));
+            if let Some(icc) = icc_profile {
+                let _ = encoder.set_icc_profile(icc);
+            }
             encoder
                 .encode(
                     final_rgb.as_raw(),

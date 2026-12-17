@@ -2038,8 +2038,7 @@ export default function Workbench({
       <main
         ref={stageRef}
         onWheel={(e) => {
-          if (loupeActive || compareLoupe.active || gridMode) return;
-          if (!immersive && !lightsOut) return;
+          if (loupeActive || compareLoupe.active || gridMode || compareMode) return;
           if (filteredPhotos.length <= 1) return;
           const now = performance.now();
           if (now - lastStageWheelRef.current < 120) return;
@@ -2064,6 +2063,64 @@ export default function Workbench({
           lightsOut ? "bg-[#060608]" : "bg-[var(--bg-canvas)]"
         } ${gridMode ? "p-0" : "p-4"}`}
       >
+        {!immersive && !gridMode && filteredPhotos.length > 0 && (
+          <div
+            className={`absolute top-3 right-3 z-30 flex items-center gap-0.5 rounded-lg border border-white/[0.1] bg-black/55 p-0.5 backdrop-blur-md transition-opacity duration-200 ${
+              lightsOut ? "opacity-15 hover:opacity-100" : "opacity-60 hover:opacity-100"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setSlideshowOpen(true)}
+              title="幻灯机放映 (S)"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[#E5E5EA] transition hover:bg-white/[0.14] hover:text-white"
+            >
+              <Play className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setLightsOut((v) => !v)}
+              title={lightsOut ? "关闭熄灯模式 (O)" : "熄灯模式 (O)"}
+              className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-white/[0.14] ${
+                lightsOut ? "bg-white/[0.14] text-[#E8A849]" : "text-[#E5E5EA] hover:text-white"
+              }`}
+            >
+              <Moon className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setGridMode(false);
+                setLightsOut(false);
+                setImmersive(true);
+              }}
+              title="全屏看图 (F)"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[#E5E5EA] transition hover:bg-white/[0.14] hover:text-white"
+            >
+              <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+            {!collection && !isTemp && (
+              <>
+                <div className="mx-0.5 h-3.5 w-px bg-white/[0.14]" />
+                <button
+                  type="button"
+                  disabled={orientBusy || photos.length === 0}
+                  onClick={handleAutoOrientRoll}
+                  title="一键离线智能扶正整卷"
+                  className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-white/[0.14] disabled:opacity-40 ${
+                    orientBusy ? "text-[#E8A849]" : "text-[#E5E5EA] hover:text-white"
+                  }`}
+                >
+                  <Compass
+                    className={`h-3.5 w-3.5 ${orientBusy ? "animate-spin" : ""}`}
+                    strokeWidth={1.6}
+                  />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
         {immersive && (
           <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
             {activePhoto && (

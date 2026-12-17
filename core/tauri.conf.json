@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Flimini",
+  "version": "0.1.0",
+  "identifier": "com.flimini.app",
+  "build": {
+    "beforeDevCommand": "pnpm --dir app dev",
+    "devUrl": "http://127.0.0.1:15173",
+    "beforeBuildCommand": "pnpm --dir app build",
+    "frontendDist": "../app/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Flimini",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 980,
+        "minHeight": 640,
+        "resizable": true,
+        "decorations": false,
+        "backgroundColor": "#0B0B0D"
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPDATA/cache/**",
+          "$APPLOCALDATA/cache/**",
+          "$APPDATA/emblems/**",
+          "$APPLOCALDATA/emblems/**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "resources": {
+      "../ai/models/orientation_model_v2_0.9882.onnx": "models/orientation_model_v2_0.9882.onnx"
+    },
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  }
+}

@@ -1,0 +1,204 @@
+import React, { useEffect, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { Check } from "lucide-react";
+import { isPhotoEdited, parsePhotoEdit, PhotoItem } from "../types";
+
+const ITEM_WIDTH = 114;
+const ITEM_GAP = 8;
+const ITEM_STRIDE = ITEM_WIDTH + ITEM_GAP;
+const OVERSCAN = 5;
+
+interface ThumbCardProps {
+  photo: PhotoItem;
+  index: number;
+  isActive: boolean;
+  isSelected: boolean;
+  inCompare: boolean;
+  onSelect: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
+  onToggleCheck: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
+}
+
+const ThumbCard = React.memo(function ThumbCard({
+  photo,
+  index,
+  isActive,
+  isSelected,
+  inCompare,
+  onSelect,
+  onToggleCheck,
+}: ThumbCardProps) {
+  const thumbSrc = photo.thumbPath ? convertFileSrc(photo.thumbPath) : null;
+  const edited = isPhotoEdited(photo.rotation, parsePhotoEdit(photo.editJson));
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => onSelect(e, photo, index)}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        width: ITEM_WIDTH,
+        transform: `translate3d(${index * ITEM_STRIDE}px, 0, 0)`,
+      }}
+      className={`group flex h-[92px] flex-col justify-between overflow-hidden rounded-lg border bg-[#121216] p-1 transition-colors duration-150 ${
+        isSelected
+          ? "border-[#0A84FF] shadow-[0_0_12px_rgba(10,132,255,0.28)]"
+          : isActive
+          ? "border-[#F2F2F5]/90 shadow-[0_0_14px_rgba(255,255,255,0.14)]"
+          : inCompare
+          ? "border-[#E8A849]"
+          : "border-white/[0.07] hover:border-white/[0.22]"
+      }`}
+    >
+      <div className="mb-1 flex items-center justify-between px-0.5">
+        <span className="font-mono tabular-nums text-[9.5px] tracking-wider text-[#E8A849]/85">
+          {String(photo.frameIndex).padStart(2, "0")}
+        </span>
+        <div className="flex items-center gap-1">
+          {edited && (
+            <span title="已编辑" className="h-1.5 w-1.5 rounded-full bg-white/60" />
+          )}
+          {photo.pickStatus === "picked" && (
+            <span className="h-1.5 w-1.5 rounded-full bg-[#34C759]" />
+          )}
+          {photo.pickStatus === "rejected" && (
+            <span className="h-1.5 w-1.5 rounded-full bg-[#E5484D]" />
+          )}
+        </div>
+      </div>
+
+      <div className="relative flex-1 overflow-hidden rounded-[4px] bg-[#09090B]">
+        {thumbSrc ? (
+          <img
+            src={thumbSrc}
+            alt=""
+            decoding="async"
+            style={{ transform: `rotate(${photo.rotation}deg)` }}
+            className={`h-full w-full object-cover ${
+              photo.pickStatus === "rejected" ? "opacity-30 grayscale" : "opacity-100"
+            }`}
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-[#5C5C64]">
+            #{photo.frameIndex}
+          </div>
+        )}
+
+        <span
+          role="checkbox"
+          aria-checked={isSelected}
+          title={isSelected ? "取消勾选此张" : "勾选此张用于导出（支持 Ctrl / Shift 多选）"}
+          onClick={(e) => onToggleCheck(e, photo, index)}
+          className={`absolute top-1 right-1 z-10 flex h-4 w-4 items-center justify-center rounded-full border transition ${
+            isSelected
+              ? "border-[#0A84FF] bg-[#0A84FF] text-white opacity-100 shadow-md"
+              : "border-white/55 bg-black/45 text-transparent opacity-0 backdrop-blur-sm group-hover:opacity-100 hover:border-white"
+          }`}
+        >
+          <Check className="h-2.5 w-2.5" strokeWidth={3} />
+        </span>
+
+        {photo.rating > 0 && (
+          <span className="absolute right-1 bottom-1 rounded bg-black/75 px-1 font-mono tabular-nums text-[9px] text-[#E8A849]">
+            ★{photo.rating}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+});
+
+interface FilmstripProps {
+  photos: PhotoItem[];
+  activeId: string | null;
+  activeIndex: number;
+  selectedIds: Set<string>;
+  compareMode: boolean;
+  compareIds: string[];
+  onSelect: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
+  onToggleCheck: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
+}
+
+export default function Filmstrip({
+  photos,
+  activeId,
+  activeIndex,
+  selectedIds,
+  compareMode,
+  compareIds,
+  onSelect,
+  onToggleCheck,
+}: FilmstripProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(1200);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setViewportWidth(el.clientWidth || 1200);
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w && w > 0) setViewportWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || activeIndex < 0) return;
+    const itemLeft = activeIndex * ITEM_STRIDE;
+    const itemRight = itemLeft + ITEM_WIDTH;
+    const viewLeft = el.scrollLeft;
+    const viewRight = viewLeft + el.clientWidth;
+    if (itemLeft < viewLeft + 16) {
+      el.scrollTo({ left: Math.max(0, itemLeft - 24), behavior: "smooth" });
+    } else if (itemRight > viewRight - 16) {
+      el.scrollTo({ left: Math.max(0, itemRight - el.clientWidth + 24), behavior: "smooth" });
+    }
+  }, [activeIndex]);
+
+  const totalWidth = Math.max(0, photos.length * ITEM_STRIDE - ITEM_GAP);
+  const startIdx = Math.max(0, Math.floor(scrollLeft / ITEM_STRIDE) - OVERSCAN);
+  const endIdx = Math.min(
+    photos.length - 1,
+    Math.ceil((scrollLeft + viewportWidth) / ITEM_STRIDE) + OVERSCAN
+  );
+
+  const visibleItems: React.ReactNode[] = [];
+  for (let i = startIdx; i <= endIdx; i++) {
+    const p = photos[i];
+    if (!p) continue;
+    visibleItems.push(
+      <ThumbCard
+        key={p.id}
+        photo={p}
+        index={i}
+        isActive={p.id === activeId}
+        isSelected={selectedIds.has(p.id)}
+        inCompare={compareMode && compareIds.includes(p.id)}
+        onSelect={onSelect}
+        onToggleCheck={onToggleCheck}
+      />
+    );
+  }
+
+  return (
+    <footer
+      ref={containerRef}
+      onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+      onWheel={(e) => {
+        if (containerRef.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          containerRef.current.scrollLeft += e.deltaY;
+        }
+      }}
+      className="h-[112px] shrink-0 overflow-x-auto overflow-y-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-filmstrip)] px-4 py-2.5"
+    >
+      <div className="relative h-[92px]" style={{ width: totalWidth }}>
+        {visibleItems}
+      </div>
+    </footer>
+  );
+}

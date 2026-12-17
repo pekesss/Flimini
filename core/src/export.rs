@@ -1,0 +1,1327 @@
+use crate::watermark::{
+    apply_frame_and_watermark, draw_mono_text, draw_sans_bold_text, draw_styled_text,
+    fill_rounded_rect_aa, measure_mono_text, measure_styled_text, parse_hex_rgb, WatermarkConfig,
+};
+use chrono::Local;
+use fast_image_resize::images::Image;
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::PngEncoder;
+use image::{DynamicImage, ImageEncoder, ImageReader, Rgb, RgbImage};
+use little_exif::exif_tag::ExifTag;
+use little_exif::metadata::Metadata;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct PhotoEditParams {
+    #[serde(default)]
+    straighten: f64,
+    #[serde(default)]
+    flip_h: bool,
+    #[serde(default)]
+    flip_v: bool,
+    #[serde(default)]
+    crop_x: f64,
+    #[serde(default)]
+    crop_y: f64,
+    #[serde(default = "default_one")]
+    crop_w: f64,
+    #[serde(default = "default_one")]
+    crop_h: f64,
+    #[serde(default)]
+    temperature: f64,
+    #[serde(default)]
+    tint: f64,
+    #[serde(default)]
+    exposure: f64,
+    #[serde(default)]
+    highlights: f64,
+    #[serde(default)]
+    shadows: f64,
+    #[serde(default)]
+    contrast: f64,
+    #[serde(default)]
+    vibrance: f64,
+    #[serde(default)]
+    invert: bool,
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+
+#[derive(Clone)]
+pub struct ExportPhotoJob {
+    pub file_path: String,
+    pub file_name: String,
+    pub frame_index: i64,
+    pub rotation: i64,
+    pub edit_json: String,
+}
+
+#[derive(Clone)]
+pub struct ExportRollMeta {
+    pub title: String,
+    pub film_stock: String,
+    pub camera: String,
+    pub lens: String,
+    pub lab_name: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BorderConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_border_style")]
+    pub style: String,
+    #[serde(default = "default_border_color")]
+    pub color: String,
+    #[serde(default = "default_border_padding")]
+    pub padding_pct: f64,
+}
+
+fn default_border_style() -> String {
+    "uniform".to_string()
+}
+
+fn default_border_color() -> String {
+    "#FFFFFF".to_string()
+}
+
+fn default_border_padding() -> f64 {
+    7.0
+}
+
+impl Default for BorderConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            style: default_border_style(),
+            color: default_border_color(),
+            padding_pct: default_border_padding(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ExportOptions {
+    pub output_dir: PathBuf,
+    pub format: String,
+    pub quality: u8,
+    pub max_long_edge: u32,
+    pub naming_rule: String,
+    pub write_exif: bool,
+    pub border: BorderConfig,
+    pub watermark: WatermarkConfig,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportProgressEvent {
+    pub done: usize,
+    pub total: usize,
+    pub current_file: String,
+    pub finished: bool,
+    pub output_dir: String,
+    pub error: Option<String>,
+}
+
+fn sanitize_stem(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | ' ') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches(|c| c == '_' || c == '.');
+    if trimmed.is_empty() {
+        "Flimini".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn compute_straighten_scale(deg: f64, aspect: f64) -> f64 {
+    let rad = deg.abs().to_radians();
+    if rad < 1e-4 {
+        return 1.0;
+    }
+    let sin = rad.sin();
+    let cos = rad.cos();
+    let safe_aspect = aspect.clamp(0.25, 4.0);
+    (cos + sin / safe_aspect).max(cos + sin * safe_aspect)
+}
+
+fn straighten_bilinear(src: &RgbImage, deg: f64) -> RgbImage {
+    if deg.abs() < 0.01 {
+        return src.clone();
+    }
+    let (w, h) = src.dimensions();
+    let aspect = w as f64 / h.max(1) as f64;
+    let scale = compute_straighten_scale(deg, aspect);
+    let rad = (-deg).to_radians();
+    let cos = rad.cos();
+    let sin = rad.sin();
+    let cx = (w as f64 - 1.0) / 2.0;
+    let cy = (h as f64 - 1.0) / 2.0;
+
+    let mut dst = RgbImage::new(w, h);
+    for y in 0..h {
+        let dy = (y as f64 - cy) / scale;
+        for x in 0..w {
+            let dx = (x as f64 - cx) / scale;
+            let sx = dx * cos - dy * sin + cx;
+            let sy = dx * sin + dy * cos + cy;
+
+            let sx_clamped = sx.clamp(0.0, (w - 1) as f64);
+            let sy_clamped = sy.clamp(0.0, (h - 1) as f64);
+            let x0 = sx_clamped.floor() as u32;
+            let y0 = sy_clamped.floor() as u32;
+            let x1 = (x0 + 1).min(w - 1);
+            let y1 = (y0 + 1).min(h - 1);
+            let fx = sx_clamped - x0 as f64;
+            let fy = sy_clamped - y0 as f64;
+
+            let p00 = src.get_pixel(x0, y0).0;
+            let p10 = src.get_pixel(x1, y0).0;
+            let p01 = src.get_pixel(x0, y1).0;
+            let p11 = src.get_pixel(x1, y1).0;
+
+            let mut out = [0u8; 3];
+            for c in 0..3 {
+                let top = p00[c] as f64 * (1.0 - fx) + p10[c] as f64 * fx;
+                let bot = p01[c] as f64 * (1.0 - fx) + p11[c] as f64 * fx;
+                out[c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+            }
+            dst.put_pixel(x, y, Rgb(out));
+        }
+    }
+    dst
+}
+
+fn resize_lanczos_if_needed(rgb: RgbImage, max_long_edge: u32) -> Result<RgbImage, String> {
+    if max_long_edge == 0 {
+        return Ok(rgb);
+    }
+    let (src_w, src_h) = rgb.dimensions();
+    let long_edge = src_w.max(src_h);
+    if long_edge <= max_long_edge {
+        return Ok(rgb);
+    }
+    let scale = max_long_edge as f64 / long_edge as f64;
+    let dst_w = ((src_w as f64 * scale).round() as u32).max(1);
+    let dst_h = ((src_h as f64 * scale).round() as u32).max(1);
+
+    let src_image = Image::from_vec_u8(src_w, src_h, rgb.into_raw(), PixelType::U8x3)
+        .map_err(|e| format!("构建缩放源图失败: {e}"))?;
+    let mut dst_image = Image::new(dst_w, dst_h, PixelType::U8x3);
+    let mut resizer = Resizer::new();
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+    resizer
+        .resize(&src_image, &mut dst_image, &options)
+        .map_err(|e| format!("高清缩放失败: {e}"))?;
+    RgbImage::from_raw(dst_w, dst_h, dst_image.into_vec())
+        .ok_or_else(|| "重建缩放缓冲失败".to_string())
+}
+
+fn eval_tone_curve(x: f64, exposure: f64, highlights: f64, shadows: f64, contrast: f64) -> f64 {
+    let mut v = x * 2.0_f64.powf(exposure.clamp(-2.0, 2.0));
+    v = v.clamp(0.0, 1.0);
+
+    if shadows.abs() > 0.01 {
+        let shadow_mask = (1.0 - v).powf(2.2);
+        v += (shadows / 100.0) * 0.35 * shadow_mask;
+    }
+    if highlights.abs() > 0.01 {
+        let high_mask = v.powf(2.2);
+        v += (highlights / 100.0) * 0.35 * high_mask;
+    }
+    v = v.clamp(0.0, 1.0);
+
+    if contrast.abs() > 0.01 {
+        let c = 1.0 + (contrast / 100.0) * 0.65;
+        v = ((v - 0.5) * c + 0.5).clamp(0.0, 1.0);
+    }
+    v
+}
+
+fn apply_color_grade(rgb: &mut RgbImage, edit: &PhotoEditParams) {
+    let has_tone = edit.invert
+        || edit.exposure.abs() > 0.005
+        || edit.highlights.abs() > 0.01
+        || edit.shadows.abs() > 0.01
+        || edit.contrast.abs() > 0.01;
+    let has_color =
+        edit.temperature.abs() > 0.01 || edit.tint.abs() > 0.01 || edit.vibrance.abs() > 0.01;
+    if !has_tone && !has_color {
+        return;
+    }
+
+    let mut lut = [0.0f64; 256];
+    for i in 0..256 {
+        let raw = i as f64 / 255.0;
+        let x = if edit.invert { 1.0 - raw } else { raw };
+        lut[i] = if has_tone {
+            eval_tone_curve(x, edit.exposure, edit.highlights, edit.shadows, edit.contrast)
+        } else {
+            x
+        };
+    }
+
+    let temp = edit.temperature / 100.0;
+    let tint = edit.tint / 100.0;
+    let r_gain = (1.0 + temp * 0.18 + tint * 0.08).clamp(0.5, 1.6);
+    let g_gain = (1.0 - tint * 0.14).clamp(0.5, 1.6);
+    let b_gain = (1.0 - temp * 0.18 + tint * 0.08).clamp(0.5, 1.6);
+    let sat = (1.0 + (edit.vibrance / 100.0) * 0.85).clamp(0.0, 2.0);
+
+    for pixel in rgb.pixels_mut() {
+        let mut r = lut[pixel.0[0] as usize];
+        let mut g = lut[pixel.0[1] as usize];
+        let mut b = lut[pixel.0[2] as usize];
+
+        if has_color {
+            r = (r * r_gain).clamp(0.0, 1.0);
+            g = (g * g_gain).clamp(0.0, 1.0);
+            b = (b * b_gain).clamp(0.0, 1.0);
+
+            if (sat - 1.0).abs() > 0.005 {
+                let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                r = (lum + (r - lum) * sat).clamp(0.0, 1.0);
+                g = (lum + (g - lum) * sat).clamp(0.0, 1.0);
+                b = (lum + (b - lum) * sat).clamp(0.0, 1.0);
+            }
+        }
+
+        pixel.0[0] = (r * 255.0).round().clamp(0.0, 255.0) as u8;
+        pixel.0[1] = (g * 255.0).round().clamp(0.0, 255.0) as u8;
+        pixel.0[2] = (b * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorGradePatch {
+    pub temperature: f64,
+    pub tint: f64,
+    pub exposure: f64,
+    pub highlights: f64,
+    pub shadows: f64,
+    pub contrast: f64,
+    pub vibrance: f64,
+    #[serde(default)]
+    pub invert: bool,
+}
+
+pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String> {
+    let img = ImageReader::open(image_path)
+        .map_err(|e| format!("读取图像失败: {e}"))?
+        .with_guessed_format()
+        .map_err(|e| format!("识别格式失败: {e}"))?
+        .decode()
+        .map_err(|e| format!("解码失败: {e}"))?;
+    let rgb = img.to_rgb8();
+    let (w, h) = rgb.dimensions();
+    if w < 4 || h < 4 {
+        return Err("图像尺寸过小".to_string());
+    }
+
+    let x_start = w / 20;
+    let x_end = (w - x_start).max(x_start + 1);
+    let y_start = h / 20;
+    let y_end = (h - y_start).max(y_start + 1);
+
+    let mut lums: Vec<f64> = Vec::with_capacity(((x_end - x_start) * (y_end - y_start)) as usize);
+    let mut r_sum = 0.0f64;
+    let mut g_sum = 0.0f64;
+    let mut b_sum = 0.0f64;
+    let mut chroma_sum = 0.0f64;
+    let mut count = 0.0f64;
+
+    for y in y_start..y_end {
+        for x in x_start..x_end {
+            let p = rgb.get_pixel(x, y).0;
+            let r = p[0] as f64 / 255.0;
+            let g = p[1] as f64 / 255.0;
+            let b = p[2] as f64 / 255.0;
+            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            lums.push(lum);
+            let max_c = r.max(g).max(b);
+            let min_c = r.min(g).min(b);
+            chroma_sum += max_c - min_c;
+            if lum > 0.06 && lum < 0.94 {
+                r_sum += r;
+                g_sum += g;
+                b_sum += b;
+                count += 1.0;
+            }
+        }
+    }
+
+    if lums.is_empty() {
+        return Err("无有效像素".to_string());
+    }
+    lums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let n = lums.len();
+    let p05 = lums[(n as f64 * 0.05) as usize];
+    let p15 = lums[(n as f64 * 0.15) as usize];
+    let p50 = lums[n / 2];
+    let p95 = lums[((n as f64 * 0.95) as usize).min(n - 1)];
+    let p98 = lums[((n as f64 * 0.98) as usize).min(n - 1)];
+
+    let mut exposure = 0.0f64;
+    if p50 > 0.05 && p50 < 0.85 {
+        let target = 0.45;
+        let raw_ev = (target / p50).log2() * 0.42;
+        exposure = (raw_ev.clamp(-0.75, 0.75) * 20.0).round() / 20.0;
+    }
+
+    let highlights = if p98 > 0.91 {
+        (-((p98 - 0.88) * 280.0).clamp(10.0, 38.0)).round()
+    } else if p95 < 0.74 {
+        (((0.78 - p95) * 110.0).clamp(5.0, 22.0)).round()
+    } else {
+        0.0
+    };
+
+    let shadows = if p15 < 0.14 {
+        (((0.16 - p15) * 220.0).clamp(10.0, 36.0)).round()
+    } else if p05 > 0.18 {
+        (-((p05 - 0.15) * 140.0).clamp(6.0, 18.0)).round()
+    } else {
+        0.0
+    };
+
+    let dynamic_span = p95 - p05;
+    let contrast = if dynamic_span < 0.62 {
+        (((0.68 - dynamic_span) * 68.0).clamp(8.0, 26.0)).round()
+    } else if dynamic_span > 0.86 {
+        -6.0
+    } else {
+        6.0
+    };
+
+    let mean_chroma = chroma_sum / n as f64;
+    let is_monochrome = mean_chroma < 0.032;
+
+    let (temperature, tint, vibrance) = if is_monochrome || count < 10.0 {
+        (0.0, 0.0, 0.0)
+    } else {
+        let r_avg = r_sum / count;
+        let g_avg = g_sum / count;
+        let b_avg = b_sum / count;
+        let gray = (r_avg + g_avg + b_avg) / 3.0;
+        let temp_raw = ((b_avg - r_avg) / gray.max(0.08)) * 75.0;
+        let tint_raw = ((g_avg - (r_avg + b_avg) * 0.5) / gray.max(0.08)) * 90.0;
+        let temp = temp_raw.clamp(-28.0, 28.0).round();
+        let tint = tint_raw.clamp(-24.0, 24.0).round();
+        let vib = if mean_chroma < 0.16 { 14.0 } else { 8.0 };
+        (temp, tint, vib)
+    };
+
+    Ok(ColorGradePatch {
+        temperature,
+        tint,
+        exposure,
+        highlights,
+        shadows,
+        contrast,
+        vibrance,
+        invert: false,
+    })
+}
+
+fn write_film_exif(dst_path: &Path, meta: &ExportRollMeta) {
+    let mut exif = Metadata::new();
+    exif.set_tag(ExifTag::Software("Flimini".to_string()));
+    if !meta.camera.trim().is_empty() {
+        exif.set_tag(ExifTag::Model(meta.camera.trim().to_string()));
+    }
+    if !meta.lens.trim().is_empty() {
+        exif.set_tag(ExifTag::LensModel(meta.lens.trim().to_string()));
+    }
+    let mut desc_parts = Vec::new();
+    if !meta.film_stock.trim().is_empty() {
+        desc_parts.push(format!("Film: {}", meta.film_stock.trim()));
+    }
+    if !meta.title.trim().is_empty() {
+        desc_parts.push(format!("Roll: {}", meta.title.trim()));
+    }
+    if !meta.lab_name.trim().is_empty() {
+        desc_parts.push(format!("Lab: {}", meta.lab_name.trim()));
+    }
+    if !desc_parts.is_empty() {
+        exif.set_tag(ExifTag::ImageDescription(desc_parts.join(" | ")));
+    }
+    let _ = exif.write_to_file(dst_path);
+}
+
+fn export_single_photo(
+    job: &ExportPhotoJob,
+    meta: &ExportRollMeta,
+    opts: &ExportOptions,
+    seq_num: usize,
+) -> Result<String, String> {
+    let src_path = Path::new(&job.file_path);
+    let img: DynamicImage = ImageReader::open(src_path)
+        .map_err(|e| format!("打开原片 {} 失败: {e}", job.file_name))?
+        .with_guessed_format()
+        .map_err(|e| format!("识别格式失败: {e}"))?
+        .decode()
+        .map_err(|e| format!("解码 {} 失败: {e}", job.file_name))?;
+
+    let edit: PhotoEditParams =
+        serde_json::from_str(&job.edit_json).unwrap_or_default();
+
+    let rotated = match ((job.rotation % 360) + 360) % 360 {
+        90 => img.rotate90(),
+        180 => img.rotate180(),
+        270 => img.rotate270(),
+        _ => img,
+    };
+
+    let flipped_h = if edit.flip_h {
+        rotated.fliph()
+    } else {
+        rotated
+    };
+    let flipped = if edit.flip_v {
+        flipped_h.flipv()
+    } else {
+        flipped_h
+    };
+
+    let mut rgb = flipped.to_rgb8();
+    if edit.straighten.abs() >= 0.01 {
+        rgb = straighten_bilinear(&rgb, edit.straighten);
+    }
+
+    let (w, h) = rgb.dimensions();
+    let cx = (edit.crop_x.clamp(0.0, 0.95) * w as f64).round() as u32;
+    let cy = (edit.crop_y.clamp(0.0, 0.95) * h as f64).round() as u32;
+    let cw = ((edit.crop_w.clamp(0.05, 1.0) * w as f64).round() as u32)
+        .max(1)
+        .min(w.saturating_sub(cx).max(1));
+    let ch = ((edit.crop_h.clamp(0.05, 1.0) * h as f64).round() as u32)
+        .max(1)
+        .min(h.saturating_sub(cy).max(1));
+
+    let cropped = if cx > 0 || cy > 0 || cw < w || ch < h {
+        DynamicImage::ImageRgb8(rgb).crop_imm(cx, cy, cw, ch).to_rgb8()
+    } else {
+        rgb
+    };
+
+    let mut graded_rgb = resize_lanczos_if_needed(cropped, opts.max_long_edge)?;
+    apply_color_grade(&mut graded_rgb, &edit);
+    let final_rgb = apply_frame_and_watermark(
+        graded_rgb,
+        &opts.border,
+        &opts.watermark,
+        meta,
+        job.frame_index,
+    );
+    let (out_w, out_h) = final_rgb.dimensions();
+
+    let ext = if opts.format.eq_ignore_ascii_case("png") {
+        "png"
+    } else {
+        "jpg"
+    };
+    let file_stem = if opts.naming_rule == "original" {
+        Path::new(&job.file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(sanitize_stem)
+            .unwrap_or_else(|| format!("frame_{:03}", job.frame_index))
+    } else {
+        let prefix = Local::now().format("%Y-%m").to_string();
+        let label = if !meta.film_stock.trim().is_empty() {
+            sanitize_stem(&meta.film_stock)
+        } else {
+            sanitize_stem(&meta.title)
+        };
+        format!("{prefix}_{label}_{seq_num:03}")
+    };
+
+    let out_name = format!("{file_stem}.{ext}");
+    let dst_path = opts.output_dir.join(&out_name);
+    {
+        let file = File::create(&dst_path).map_err(|e| format!("创建导出文件失败: {e}"))?;
+        let mut writer = BufWriter::new(file);
+        if ext == "png" {
+            let encoder = PngEncoder::new(&mut writer);
+            encoder
+                .write_image(
+                    final_rgb.as_raw(),
+                    out_w,
+                    out_h,
+                    image::ExtendedColorType::Rgb8,
+                )
+                .map_err(|e| format!("PNG 编码失败: {e}"))?;
+        } else {
+            let mut encoder = JpegEncoder::new_with_quality(&mut writer, opts.quality.clamp(60, 100));
+            encoder
+                .encode(
+                    final_rgb.as_raw(),
+                    out_w,
+                    out_h,
+                    image::ExtendedColorType::Rgb8,
+                )
+                .map_err(|e| format!("JPG 编码失败: {e}"))?;
+        }
+    }
+
+    if opts.write_exif {
+        write_film_exif(&dst_path, meta);
+    }
+
+    Ok(out_name)
+}
+
+pub fn run_export_batch<F>(
+    jobs: Vec<ExportPhotoJob>,
+    meta: ExportRollMeta,
+    opts: ExportOptions,
+    on_progress: F,
+) where
+    F: Fn(ExportProgressEvent) + Send + Sync,
+{
+    let total = jobs.len();
+    let out_dir_str = opts.output_dir.to_string_lossy().to_string();
+    if let Err(e) = fs::create_dir_all(&opts.output_dir) {
+        on_progress(ExportProgressEvent {
+            done: 0,
+            total,
+            current_file: String::new(),
+            finished: true,
+            output_dir: out_dir_str,
+            error: Some(format!("创建导出目录失败: {e}")),
+        });
+        return;
+    }
+
+    let done = Arc::new(AtomicUsize::new(0));
+    let first_error = Arc::new(std::sync::Mutex::new(None::<String>));
+
+    jobs.par_iter().enumerate().for_each(|(idx, job)| {
+        let name = match export_single_photo(job, &meta, &opts, idx + 1) {
+            Ok(out_name) => out_name,
+            Err(err) => {
+                if let Ok(mut guard) = first_error.lock() {
+                    if guard.is_none() {
+                        *guard = Some(err);
+                    }
+                }
+                job.file_name.clone()
+            }
+        };
+        let current = done.fetch_add(1, Ordering::SeqCst) + 1;
+        on_progress(ExportProgressEvent {
+            done: current,
+            total,
+            current_file: name,
+            finished: false,
+            output_dir: out_dir_str.clone(),
+            error: None,
+        });
+    });
+
+    let err_opt = first_error.lock().ok().and_then(|g| g.clone());
+    on_progress(ExportProgressEvent {
+        done: total,
+        total,
+        current_file: String::new(),
+        finished: true,
+        output_dir: out_dir_str,
+        error: err_opt,
+    });
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSheetOptions {
+    pub output_path: PathBuf,
+    pub format: String,
+    pub layout_mode: String,
+    pub columns: usize,
+    pub paper_color: String,
+    pub show_header: bool,
+    pub show_frame_numbers: bool,
+    pub canvas_width: u32,
+    #[serde(default = "default_true_cs")]
+    pub keep_film_orientation: bool,
+    #[serde(default = "default_true_cs")]
+    pub show_leader_and_canister: bool,
+    #[serde(default = "default_canister_accent")]
+    pub film_badge_hex: String,
+}
+
+fn default_true_cs() -> bool {
+    true
+}
+
+fn default_canister_accent() -> String {
+    "#E5A93B".to_string()
+}
+
+fn compute_row_buckets(total: usize, layout_mode: &str, columns: usize) -> Vec<usize> {
+    if total == 0 {
+        return Vec::new();
+    }
+    if layout_mode == "auto_5rows" && total >= 10 {
+        let rows = 5usize.min(total);
+        let base = total / rows;
+        let rem = total % rows;
+        let mut buckets = Vec::with_capacity(rows);
+        for r in 0..rows {
+            buckets.push(base + if r < rem { 1 } else { 0 });
+        }
+        return buckets;
+    }
+    let cols = columns.clamp(2, 12);
+    let mut buckets = Vec::new();
+    let mut left = total;
+    while left > 0 {
+        let take = left.min(cols);
+        buckets.push(take);
+        left -= take;
+    }
+    buckets
+}
+
+fn render_contact_thumb(
+    job: &ExportPhotoJob,
+    cell_w: u32,
+    cell_h: u32,
+    keep_film_orientation: bool,
+) -> Option<RgbImage> {
+    let img = ImageReader::open(Path::new(&job.file_path))
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    let edit: PhotoEditParams = serde_json::from_str(&job.edit_json).unwrap_or_default();
+    let rotated = if keep_film_orientation {
+        let (ow, oh) = (img.width(), img.height());
+        if oh > ow {
+            img.rotate270()
+        } else {
+            img
+        }
+    } else {
+        match ((job.rotation % 360) + 360) % 360 {
+            90 => img.rotate90(),
+            180 => img.rotate180(),
+            270 => img.rotate270(),
+            _ => img,
+        }
+    };
+    let flipped = if edit.flip_h { rotated.fliph() } else { rotated };
+    let flipped = if edit.flip_v { flipped.flipv() } else { flipped };
+    let mut rgb = flipped.to_rgb8();
+
+    let (w, h) = rgb.dimensions();
+    let scale = (cell_w as f64 / w.max(1) as f64).min(cell_h as f64 / h.max(1) as f64);
+    let dst_w = ((w as f64 * scale).round() as u32).max(1);
+    let dst_h = ((h as f64 * scale).round() as u32).max(1);
+
+    let src_image = Image::from_vec_u8(w, h, rgb.into_raw(), PixelType::U8x3).ok()?;
+    let mut dst_image = Image::new(dst_w, dst_h, PixelType::U8x3);
+    let mut resizer = Resizer::new();
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+    resizer.resize(&src_image, &mut dst_image, &options).ok()?;
+    rgb = RgbImage::from_raw(dst_w, dst_h, dst_image.into_vec())?;
+    apply_color_grade(&mut rgb, &edit);
+    Some(rgb)
+}
+
+const FILM_FRAME_W_MM: f32 = 36.0;
+const FILM_FRAME_H_MM: f32 = 24.0;
+const FILM_SEPTUM_MM: f32 = 2.0;
+const FILM_BAND_H_MM: f32 = 5.5;
+const FILM_PERF_W_MM: f32 = 1.98;
+const FILM_PERF_H_MM: f32 = 2.80;
+const FILM_PERF_R_MM: f32 = 0.50;
+const FILM_PERF_PITCH_MM: f32 = 4.75;
+const FILM_PERF_EDGE_MM: f32 = 1.15;
+const FILM_PAD_X_MM: f32 = 3.0;
+const FILM_SPEC_CARD_W_MM: f32 = 34.0;
+
+fn draw_film_spec_card(
+    canvas: &mut RgbImage,
+    x: u32,
+    strip_y: u32,
+    strip_h: u32,
+    card_w: u32,
+    accent: Rgb<u8>,
+    film_label: &str,
+    frame_count: usize,
+) {
+    let (cw, ch) = canvas.dimensions();
+    let card_bg = Rgb([20, 20, 24]);
+    let border_col = Rgb([52, 52, 58]);
+    let accent_h = (strip_h as f32 * 0.16).round().max(12.0) as u32;
+    let border_t = (strip_h as f32 * 0.012).round().max(2.0) as u32;
+
+    for py in strip_y..(strip_y + strip_h).min(ch) {
+        let rel_y = py - strip_y;
+        for px in x..(x + card_w).min(cw) {
+            let rel_x = px - x;
+            let is_border = rel_x < border_t
+                || rel_x + border_t >= card_w
+                || rel_y < border_t
+                || rel_y + border_t >= strip_h;
+            if is_border {
+                canvas.put_pixel(px, py, border_col);
+            } else if rel_y < accent_h {
+                canvas.put_pixel(px, py, accent);
+            } else {
+                canvas.put_pixel(px, py, card_bg);
+            }
+        }
+    }
+
+    let label = if film_label.trim().is_empty() {
+        "35MM FILM".to_string()
+    } else {
+        film_label.trim().to_uppercase()
+    };
+    let short_lbl: String = label.chars().take(12).collect();
+    let sz = (card_w as f32 * 0.115).clamp(13.0, 30.0);
+    let tw = measure_mono_text(&short_lbl, sz, sz * 0.04);
+    let tx = x as f32 + (card_w as f32 - tw) * 0.5;
+    let body_mid_y = strip_y as f32 + accent_h as f32 + (strip_h - accent_h) as f32 * 0.44;
+    draw_mono_text(
+        canvas,
+        &short_lbl,
+        tx.max(x as f32 + 10.0),
+        body_mid_y,
+        sz,
+        sz * 0.04,
+        Rgb([242, 240, 236]),
+    );
+    let sub = format!("135 · {}EXP", frame_count);
+    let ssz = (sz * 0.72).max(10.0);
+    let stw = measure_mono_text(&sub, ssz, ssz * 0.08);
+    draw_mono_text(
+        canvas,
+        &sub,
+        x as f32 + (card_w as f32 - stw) * 0.5,
+        body_mid_y + sz * 1.42,
+        ssz,
+        ssz * 0.08,
+        Rgb([160, 157, 151]),
+    );
+}
+
+pub fn render_contact_sheet(
+    jobs: Vec<ExportPhotoJob>,
+    meta: ExportRollMeta,
+    opts: ContactSheetOptions,
+) -> Result<String, String> {
+    if jobs.is_empty() {
+        return Err("没有可拼图的照片".to_string());
+    }
+    let buckets = compute_row_buckets(jobs.len(), &opts.layout_mode, opts.columns);
+    let max_cols = buckets.iter().copied().max().unwrap_or(7).max(1);
+    let canvas_w = opts.canvas_width.clamp(1920, 6000);
+    let margin_x = (canvas_w as f32 * 0.04).round() as u32;
+    let strip_gap_y = (canvas_w as f32 * 0.022).round().max(22.0) as u32;
+    let header_h = if opts.show_header {
+        (canvas_w as f32 * 0.068).round() as u32
+    } else {
+        margin_x
+    };
+    let footer_margin = (margin_x as f32 * 1.25).round() as u32;
+
+    let usable_w = canvas_w.saturating_sub(margin_x * 2);
+    let strip_right_edge = canvas_w - margin_x;
+
+    let max_frames_mm = (max_cols as f32) * FILM_FRAME_W_MM
+        + (max_cols.saturating_sub(1) as f32) * FILM_SEPTUM_MM;
+    let max_strip_mm = FILM_PAD_X_MM * 2.0 + max_frames_mm;
+    let px_per_mm = (usable_w as f32) / max_strip_mm;
+
+    let base_frame_w = (FILM_FRAME_W_MM * px_per_mm).round().max(60.0) as u32;
+    let frame_h = (FILM_FRAME_H_MM * px_per_mm).round().max(40.0) as u32;
+    let band_h = (FILM_BAND_H_MM * px_per_mm).round().max(18.0) as u32;
+    let strip_h = frame_h + band_h * 2;
+    let septum_x = (FILM_SEPTUM_MM * px_per_mm).round().max(4.0) as u32;
+    let strip_pad_x = (FILM_PAD_X_MM * px_per_mm).round().max(6.0) as u32;
+
+    let num_rows = buckets.len() as u32;
+    let canvas_h =
+        header_h + num_rows * strip_h + num_rows.saturating_sub(1) * strip_gap_y + footer_margin;
+
+    let bg = parse_hex_rgb(&opts.paper_color);
+    let lum = 0.2126 * bg.0[0] as f32 + 0.7152 * bg.0[1] as f32 + 0.0722 * bg.0[2] as f32;
+    let is_dark = lum < 90.0;
+    let text_primary = if is_dark {
+        Rgb([242, 240, 236])
+    } else {
+        Rgb([26, 26, 26])
+    };
+    let text_muted = if is_dark {
+        Rgb([229, 169, 59])
+    } else {
+        Rgb([110, 106, 98])
+    };
+
+    let film_base = Rgb([17, 17, 20]);
+    let frame_slot_bg = Rgb([8, 8, 10]);
+    let hole_bg = if is_dark {
+        Rgb([236, 234, 228])
+    } else {
+        bg
+    };
+    let amber = Rgb([229, 169, 59]);
+    let amber_dim = Rgb([176, 134, 56]);
+    let accent_rgb = parse_hex_rgb(&opts.film_badge_hex);
+
+    let mut canvas = RgbImage::from_pixel(canvas_w, canvas_h, bg);
+
+    if opts.show_header {
+        let title_sz = (canvas_w as f32 * 0.017).clamp(24.0, 68.0);
+        let sub_sz = (canvas_w as f32 * 0.0105).clamp(16.0, 42.0);
+        let header_title = if !meta.film_stock.trim().is_empty() {
+            format!(
+                "{}  ·  {}",
+                meta.title.trim().to_uppercase(),
+                meta.film_stock.trim().to_uppercase()
+            )
+        } else {
+            meta.title.trim().to_uppercase()
+        };
+        draw_sans_bold_text(
+            &mut canvas,
+            &header_title,
+            margin_x as f32,
+            header_h as f32 * 0.62,
+            title_sz,
+            title_sz * 0.05,
+            text_primary,
+        );
+
+        let right_parts: Vec<String> = [
+            meta.camera.trim().to_string(),
+            meta.lens.trim().to_string(),
+            format!("{} FRAMES · {} STRIPS", jobs.len(), buckets.len()),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+        let right_txt = right_parts.join("  ·  ").to_uppercase();
+        let rw = measure_mono_text(&right_txt, sub_sz, sub_sz * 0.08);
+        draw_mono_text(
+            &mut canvas,
+            &right_txt,
+            (canvas_w - margin_x) as f32 - rw,
+            header_h as f32 * 0.62,
+            sub_sz,
+            sub_sz * 0.08,
+            text_muted,
+        );
+    }
+
+    let decoded: Vec<Option<RgbImage>> = jobs
+        .par_iter()
+        .map(|job| render_contact_thumb(job, base_frame_w, frame_h, opts.keep_film_orientation))
+        .collect();
+
+    let hole_w = (FILM_PERF_W_MM * px_per_mm).max(6.0);
+    let hole_h = (FILM_PERF_H_MM * px_per_mm).max(8.0);
+    let hole_r = (FILM_PERF_R_MM * px_per_mm).max(1.8);
+    let pitch_px = (FILM_PERF_PITCH_MM * px_per_mm).max(12.0);
+    let perf_edge_px = FILM_PERF_EDGE_MM * px_per_mm;
+    let inner_track_h = (band_h as f32 - perf_edge_px - hole_h).max(8.0);
+    let code_sz = (inner_track_h * 0.72).clamp(9.0, 24.0);
+    let film_upper = meta.film_stock.trim().to_uppercase();
+
+    let mut cursor = 0usize;
+    let last_row_idx = buckets.len().saturating_sub(1);
+    for (r_idx, &row_count) in buckets.iter().enumerate() {
+        let strip_y = header_h + (r_idx as u32) * (strip_h + strip_gap_y);
+        let is_last_row = r_idx == last_row_idx;
+
+        let frames_span_w = (row_count as u32) * base_frame_w
+            + (row_count as u32).saturating_sub(1) * septum_x;
+        let actual_strip_w = (strip_pad_x * 2 + frames_span_w).min(usable_w);
+        let strip_x = margin_x;
+
+        for py in strip_y..(strip_y + strip_h).min(canvas_h) {
+            for px in strip_x..(strip_x + actual_strip_w).min(canvas_w) {
+                canvas.put_pixel(px, py, film_base);
+            }
+        }
+
+        let top_hole_y = strip_y as f32 + perf_edge_px;
+        let bot_hole_y = (strip_y + strip_h) as f32 - perf_edge_px - hole_h;
+        let top_text_y = top_hole_y + hole_h + inner_track_h * 0.74;
+        let bot_text_y = (strip_y + band_h + frame_h) as f32 + inner_track_h * 0.74;
+
+        let num_holes = ((actual_strip_w as f32) / pitch_px).ceil() as usize + 1;
+        for i in 0..=num_holes {
+            let center_x = strip_x as f32 + i as f32 * pitch_px;
+            let hx0 = center_x - hole_w * 0.5;
+            let hx1 = center_x + hole_w * 0.5;
+            let clamped_x0 = hx0.max(strip_x as f32);
+            let clamped_x1 = hx1.min((strip_x + actual_strip_w) as f32);
+            if clamped_x1 > clamped_x0 + 1.0 {
+                fill_rounded_rect_aa(
+                    &mut canvas,
+                    clamped_x0,
+                    top_hole_y,
+                    clamped_x1 - clamped_x0,
+                    hole_h,
+                    hole_r,
+                    hole_bg,
+                );
+                fill_rounded_rect_aa(
+                    &mut canvas,
+                    clamped_x0,
+                    bot_hole_y,
+                    clamped_x1 - clamped_x0,
+                    hole_h,
+                    hole_r,
+                    hole_bg,
+                );
+            }
+        }
+
+        let frame_y = strip_y + band_h;
+        let frames_start_x = strip_x + strip_pad_x;
+        for c_idx in 0..row_count {
+            let fx = frames_start_x + (c_idx as u32) * (base_frame_w + septum_x);
+            let frame_no = jobs[cursor].frame_index;
+
+            if opts.show_frame_numbers {
+                if c_idx % 3 == 0 && !film_upper.is_empty() {
+                    draw_mono_text(
+                        &mut canvas,
+                        &film_upper,
+                        fx as f32 + 4.0,
+                        top_text_y,
+                        code_sz * 0.90,
+                        code_sz * 0.14,
+                        amber_dim,
+                    );
+                }
+                let bot_lbl = format!("{}A", frame_no);
+                let bw = measure_mono_text(&bot_lbl, code_sz, code_sz * 0.1);
+                draw_mono_text(
+                    &mut canvas,
+                    &bot_lbl,
+                    fx as f32 + (base_frame_w as f32 - bw) * 0.5,
+                    bot_text_y,
+                    code_sz,
+                    code_sz * 0.1,
+                    amber,
+                );
+            }
+
+            for py in frame_y..(frame_y + frame_h).min(canvas_h) {
+                for px in fx..(fx + base_frame_w).min(canvas_w) {
+                    canvas.put_pixel(px, py, frame_slot_bg);
+                }
+            }
+
+            if let Some(ref thumb) = decoded[cursor] {
+                let (tw, th) = thumb.dimensions();
+                let ox = fx + base_frame_w.saturating_sub(tw) / 2;
+                let oy = frame_y + frame_h.saturating_sub(th) / 2;
+                for y in 0..th {
+                    let dy = oy + y;
+                    if dy >= canvas_h {
+                        break;
+                    }
+                    for x in 0..tw {
+                        let dx = ox + x;
+                        if dx >= canvas_w {
+                            break;
+                        }
+                        canvas.put_pixel(dx, dy, *thumb.get_pixel(x, y));
+                    }
+                }
+            }
+            cursor += 1;
+        }
+
+        if is_last_row && opts.show_leader_and_canister {
+            let desired_card_w = (FILM_SPEC_CARD_W_MM * px_per_mm).round() as u32;
+            let gap_px = (5.0 * px_per_mm).round().max(14.0) as u32;
+            let strip_end_x = strip_x + actual_strip_w;
+            let avail_right = strip_right_edge.saturating_sub(strip_end_x + gap_px);
+            let card_w = desired_card_w.min(avail_right);
+            if card_w >= 80 {
+                draw_film_spec_card(
+                    &mut canvas,
+                    strip_right_edge - card_w,
+                    strip_y,
+                    strip_h,
+                    card_w,
+                    accent_rgb,
+                    &meta.film_stock,
+                    jobs.len(),
+                );
+            }
+        }
+    }
+
+    if let Some(parent) = opts.output_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建导出目录失败: {e}"))?;
+    }
+    let file = File::create(&opts.output_path).map_err(|e| format!("创建印样文件失败: {e}"))?;
+    let mut writer = BufWriter::new(file);
+    if opts.format.eq_ignore_ascii_case("png") {
+        let encoder = PngEncoder::new(&mut writer);
+        encoder
+            .write_image(
+                canvas.as_raw(),
+                canvas_w,
+                canvas_h,
+                image::ExtendedColorType::Rgb8,
+            )
+            .map_err(|e| format!("PNG 编码失败: {e}"))?;
+    } else {
+        let mut encoder = JpegEncoder::new_with_quality(&mut writer, 95);
+        encoder
+            .encode(
+                canvas.as_raw(),
+                canvas_w,
+                canvas_h,
+                image::ExtendedColorType::Rgb8,
+            )
+            .map_err(|e| format!("JPG 编码失败: {e}"))?;
+    }
+
+    Ok(opts.output_path.to_string_lossy().to_string())
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperPhotoSlot {
+    pub photo_id: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default = "default_cover_fit")]
+    pub fit: String,
+}
+
+fn default_cover_fit() -> String {
+    "cover".to_string()
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperTextItem {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub font_size_ratio: f32,
+    pub font_family: String,
+    pub color: String,
+    pub align: String,
+    #[serde(default)]
+    pub letter_spacing: f32,
+}
+
+pub struct PaperLayoutOptions {
+    pub output_path: PathBuf,
+    pub format: String,
+    pub paper_w: u32,
+    pub paper_h: u32,
+    pub paper_color: String,
+    pub slots: Vec<PaperPhotoSlot>,
+    pub texts: Vec<PaperTextItem>,
+}
+
+fn render_slot_image(
+    job: &ExportPhotoJob,
+    slot_w: u32,
+    slot_h: u32,
+    fit: &str,
+) -> Option<RgbImage> {
+    let img = ImageReader::open(Path::new(&job.file_path))
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    let edit: PhotoEditParams = serde_json::from_str(&job.edit_json).unwrap_or_default();
+
+    let rotated = match ((job.rotation % 360) + 360) % 360 {
+        90 => img.rotate90(),
+        180 => img.rotate180(),
+        270 => img.rotate270(),
+        _ => img,
+    };
+    let flipped = if edit.flip_h { rotated.fliph() } else { rotated };
+    let flipped = if edit.flip_v { flipped.flipv() } else { flipped };
+    let mut rgb = flipped.to_rgb8();
+    if edit.straighten.abs() >= 0.01 {
+        rgb = straighten_bilinear(&rgb, edit.straighten);
+    }
+
+    let (w, h) = rgb.dimensions();
+    let cx = (edit.crop_x.clamp(0.0, 0.95) * w as f64).round() as u32;
+    let cy = (edit.crop_y.clamp(0.0, 0.95) * h as f64).round() as u32;
+    let cw = ((edit.crop_w.clamp(0.05, 1.0) * w as f64).round() as u32)
+        .max(1)
+        .min(w.saturating_sub(cx).max(1));
+    let ch = ((edit.crop_h.clamp(0.05, 1.0) * h as f64).round() as u32)
+        .max(1)
+        .min(h.saturating_sub(cy).max(1));
+    if cx > 0 || cy > 0 || cw < w || ch < h {
+        rgb = DynamicImage::ImageRgb8(rgb).crop_imm(cx, cy, cw, ch).to_rgb8();
+    }
+
+    let (sw, sh) = rgb.dimensions();
+    let (dst_w, dst_h) = if fit == "contain" {
+        let scale = (slot_w as f64 / sw.max(1) as f64).min(slot_h as f64 / sh.max(1) as f64);
+        (
+            ((sw as f64 * scale).round() as u32).max(1),
+            ((sh as f64 * scale).round() as u32).max(1),
+        )
+    } else {
+        let scale = (slot_w as f64 / sw.max(1) as f64).max(slot_h as f64 / sh.max(1) as f64);
+        (
+            ((sw as f64 * scale).round() as u32).max(slot_w),
+            ((sh as f64 * scale).round() as u32).max(slot_h),
+        )
+    };
+
+    let src_image = Image::from_vec_u8(sw, sh, rgb.into_raw(), PixelType::U8x3).ok()?;
+    let mut dst_image = Image::new(dst_w, dst_h, PixelType::U8x3);
+    let mut resizer = Resizer::new();
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+    resizer.resize(&src_image, &mut dst_image, &options).ok()?;
+    let mut out = RgbImage::from_raw(dst_w, dst_h, dst_image.into_vec())?;
+    apply_color_grade(&mut out, &edit);
+
+    if fit != "contain" && (dst_w > slot_w || dst_h > slot_h) {
+        let ox = dst_w.saturating_sub(slot_w) / 2;
+        let oy = dst_h.saturating_sub(slot_h) / 2;
+        out = DynamicImage::ImageRgb8(out)
+            .crop_imm(ox, oy, slot_w.min(dst_w - ox), slot_h.min(dst_h - oy))
+            .to_rgb8();
+    }
+    Some(out)
+}
+
+pub fn render_paper_layout(
+    jobs_map: std::collections::HashMap<String, ExportPhotoJob>,
+    opts: PaperLayoutOptions,
+) -> Result<String, String> {
+    let pw = opts.paper_w.clamp(1000, 6000);
+    let ph = opts.paper_h.clamp(1000, 6000);
+    let bg = parse_hex_rgb(&opts.paper_color);
+    let mut canvas = RgbImage::from_pixel(pw, ph, bg);
+
+    let rendered_slots: Vec<Option<(u32, u32, u32, u32, RgbImage)>> = opts
+        .slots
+        .par_iter()
+        .map(|slot| {
+            let job = jobs_map.get(&slot.photo_id)?;
+            let sx = (slot.x.clamp(0.0, 0.98) * pw as f32).round() as u32;
+            let sy = (slot.y.clamp(0.0, 0.98) * ph as f32).round() as u32;
+            let sw = ((slot.w.clamp(0.02, 1.0) * pw as f32).round() as u32)
+                .max(4)
+                .min(pw.saturating_sub(sx).max(1));
+            let sh = ((slot.h.clamp(0.02, 1.0) * ph as f32).round() as u32)
+                .max(4)
+                .min(ph.saturating_sub(sy).max(1));
+            let img = render_slot_image(job, sw, sh, &slot.fit)?;
+            Some((sx, sy, sw, sh, img))
+        })
+        .collect();
+
+    for item in rendered_slots.into_iter().flatten() {
+        let (sx, sy, sw, sh, img) = item;
+        let (iw, ih) = img.dimensions();
+        let ox = sx + sw.saturating_sub(iw) / 2;
+        let oy = sy + sh.saturating_sub(ih) / 2;
+        for y in 0..ih {
+            let dy = oy + y;
+            if dy >= ph {
+                break;
+            }
+            for x in 0..iw {
+                let dx = ox + x;
+                if dx >= pw {
+                    break;
+                }
+                canvas.put_pixel(dx, dy, *img.get_pixel(x, y));
+            }
+        }
+    }
+
+    for item in &opts.texts {
+        if item.text.trim().is_empty() {
+            continue;
+        }
+        let size_px = (item.font_size_ratio.clamp(0.008, 0.14) * pw as f32).max(14.0);
+        let tracking = size_px * item.letter_spacing.clamp(0.0, 0.4);
+        let color = parse_hex_rgb(&item.color);
+        let anchor_x = item.x.clamp(0.0, 1.0) * pw as f32;
+        let start_y = item.y.clamp(0.0, 1.0) * ph as f32 + size_px * 0.85;
+        let line_h = size_px * 1.42;
+
+        for (line_idx, line) in item.text.lines().enumerate() {
+            if line.is_empty() {
+                continue;
+            }
+            let tw = measure_styled_text(&item.font_family, line, size_px, tracking);
+            let draw_x = match item.align.as_str() {
+                "center" => anchor_x - tw * 0.5,
+                "right" => anchor_x - tw,
+                _ => anchor_x,
+            };
+            draw_styled_text(
+                &mut canvas,
+                &item.font_family,
+                line,
+                draw_x,
+                start_y + (line_idx as f32) * line_h,
+                size_px,
+                tracking,
+                color,
+            );
+        }
+    }
+
+    if let Some(parent) = opts.output_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建导出目录失败: {e}"))?;
+    }
+    let file = File::create(&opts.output_path).map_err(|e| format!("创建排版文件失败: {e}"))?;
+    let mut writer = BufWriter::new(file);
+    if opts.format.eq_ignore_ascii_case("png") {
+        let encoder = PngEncoder::new(&mut writer);
+        encoder
+            .write_image(canvas.as_raw(), pw, ph, image::ExtendedColorType::Rgb8)
+            .map_err(|e| format!("PNG 编码失败: {e}"))?;
+    } else {
+        let mut encoder = JpegEncoder::new_with_quality(&mut writer, 95);
+        encoder
+            .encode(canvas.as_raw(), pw, ph, image::ExtendedColorType::Rgb8)
+            .map_err(|e| format!("JPG 编码失败: {e}"))?;
+    }
+
+    Ok(opts.output_path.to_string_lossy().to_string())
+}

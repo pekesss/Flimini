@@ -1,0 +1,3214 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  Archive,
+  BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  Command,
+  Compass,
+  Contrast,
+  Crop,
+  Download,
+  Eye,
+  FastForward,
+  Film,
+  FlipHorizontal2,
+  SplitSquareHorizontal,
+  FlipVertical2,
+  FolderHeart,
+  FolderMinus,
+  FolderPlus,
+  Heart,
+  HelpCircle,
+  LayoutGrid,
+  Maximize2,
+  Minimize2,
+  Moon,
+  MoreHorizontal,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  Pencil,
+  Play,
+  RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
+  Star,
+  Undo2,
+  X,
+} from "lucide-react";
+import CropOverlay from "./CropOverlay";
+import ExportModal from "./ExportModal";
+import ColorGradeFilter from "./ColorGradeFilter";
+import WindowControls from "./WindowControls";
+import ProSlider from "./ProSlider";
+import HistogramChart from "./HistogramChart";
+import Filmstrip from "./Filmstrip";
+import ContactSheet from "./ContactSheet";
+import CollectionPickerModal from "./CollectionPickerModal";
+import SlideshowOverlay from "./SlideshowOverlay";
+import ContactSheetExportModal from "./ContactSheetExportModal";
+import PaperLayoutModal from "./PaperLayoutModal";
+import EditRollModal from "./EditRollModal";
+import { PaletteCommand } from "./CommandPalette";
+import { AppSettings, loadAppSettings } from "../settings";
+import {
+  ApertureAutoIcon,
+  FlagPickIcon,
+  FlagRejectIcon,
+  LightboxCompareIcon,
+} from "./FliminiIcons";
+import {
+  ASPECT_RATIO_PRESETS,
+  CollectionSummary,
+  computeStraightenScale,
+  DEFAULT_PHOTO_EDIT,
+  formatBytes,
+  hasColorEdits,
+  isPhotoEdited,
+  parsePhotoEdit,
+  PhotoEditParams,
+  PhotoItem,
+  RollCacheProgress,
+  RollHistoryOptions,
+  RollSummary,
+} from "../types";
+
+interface WorkbenchProps {
+  roll: RollSummary;
+  collection?: CollectionSummary | null;
+  rolls?: RollSummary[];
+  collections?: CollectionSummary[];
+  history?: RollHistoryOptions;
+  appSettings?: AppSettings;
+  libraryRoot: string | null;
+  onBack: () => void;
+  onSwitchRoll?: (rollId: string) => void;
+  onSwitchCollection?: (colId: string) => void;
+  onOpenPalette?: () => void;
+  onRegisterCommands?: (cmds: PaletteCommand[]) => void;
+  onRollUpdated: () => void;
+}
+
+type FilterKey = "all" | "picked" | "rejected" | "unflagged";
+
+interface UndoEntry {
+  photoId: string;
+  prevPick: PhotoItem["pickStatus"];
+  prevRating: number;
+  prevRotation: number;
+  prevEditJson: string;
+  nextPick: PhotoItem["pickStatus"];
+  nextRating: number;
+  nextRotation: number;
+  nextEditJson: string;
+}
+
+const BLACK_ARROW_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 18.5 L8.6 14.4 L11.8 21 L14.2 19.8 L11 13.3 L16.8 13.3 Z' fill='%23111113' stroke='%23E5E5EA' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E") 4 2, default`;
+
+const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }[] = [
+  {
+    title: "选片与导航",
+    items: [
+      { key: "← / →", desc: "上一张 / 下一张" },
+      { key: "P / X / U", desc: "保留 / 废片 / 清除标记" },
+      { key: "1 ~ 5 / 0", desc: "打 1～5 星 / 清除星级" },
+      { key: "Ctrl / Shift + 点击", desc: "底片带多选 / 区间连选导出" },
+    ],
+  },
+  {
+    title: "视图与观片",
+    items: [
+      { key: "G", desc: "暗房接触印相网格视图（双击回单图）" },
+      { key: "左键长按 / Space", desc: "光学观片器放大（滚轮调倍率）" },
+      { key: "C", desc: "进入 / 退出 2～4 张并排对比" },
+      { key: "O", desc: "暗房熄灯看图（压暗四周界面，悬停恢复）" },
+      { key: "S", desc: "60fps 全屏幻灯片放映" },
+      { key: "F", desc: "进入 / 退出全屏沉浸审阅" },
+      { key: "?", desc: "打开 / 关闭快捷键速查" },
+    ],
+  },
+  {
+    title: "调色与几何",
+    items: [
+      { key: "E", desc: "打开 / 收起右侧调色与几何面板" },
+      { key: "Y", desc: "同图前后对比（拉帘分屏 / 左右双图）" },
+      { key: "\\", desc: "按住瞬间对比未编辑原片（Before）" },
+      { key: "L / R", desc: "逆时针 / 顺时针旋转 90°" },
+      { key: "Ctrl + Z", desc: "撤销（+Shift 重做）" },
+    ],
+  },
+  {
+    title: "导出",
+    items: [{ key: "Ctrl + E", desc: "打开批量导出与铭牌水印面板" }],
+  },
+];
+
+export default function Workbench({
+  roll,
+  collection = null,
+  rolls = [],
+  collections = [],
+  history,
+  appSettings,
+  libraryRoot,
+  onBack,
+  onSwitchRoll,
+  onSwitchCollection,
+  onOpenPalette,
+  onRegisterCommands,
+  onRollUpdated,
+}: WorkbenchProps) {
+  const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareMode, setCompareMode] = useState(false);
+  const [gridMode, setGridMode] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [leftBarOpen, setLeftBarOpen] = useState(false);
+  const [bottomPanelOpen, setBottomPanelOpen] = useState<boolean>(
+    () => loadAppSettings().defaultBottomPanel
+  );
+  const [editTab, setEditTab] = useState<"color" | "geometry">("color");
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [orientBusy, setOrientBusy] = useState(false);
+  const [orientProgress, setOrientProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
+  const [orientBanner, setOrientBanner] = useState<{
+    message: string;
+    undoItems?: { photoId: string; rotation: number }[];
+  } | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [showExport, setShowExport] = useState(false);
+  const [showContactExport, setShowContactExport] = useState(false);
+  const [showPaperLayout, setShowPaperLayout] = useState(false);
+  const [showEditRoll, setShowEditRoll] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
+  const [collectionPickerIds, setCollectionPickerIds] = useState<string[] | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const lastSelectAnchorRef = useRef<number | null>(null);
+  const [draftEdit, setDraftEdit] = useState<PhotoEditParams | null>(null);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [immersive, setImmersive] = useState(false);
+  const [lightsOut, setLightsOut] = useState(false);
+  const [mouseLoupeHeld, setMouseLoupeHeld] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [loupeZoom, setLoupeZoom] = useState<number>(() => loadAppSettings().defaultLoupeZoom);
+  const [showBefore, setShowBefore] = useState(false);
+  const [splitCompare, setSplitCompare] = useState<"off" | "curtain" | "side">("off");
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const draggingSplitRef = useRef(false);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("flimini.autoAdvance") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [loupeShape, setLoupeShape] = useState<"square" | "circle">(() => {
+    try {
+      return localStorage.getItem("flimini.loupeShape") === "circle" ? "circle" : "square";
+    } catch {
+      return "square";
+    }
+  });
+
+  useEffect(() => {
+    if (!appSettings) return;
+    setAutoAdvance(appSettings.autoAdvance);
+    setLoupeShape(appSettings.loupeShape);
+    setLoupeZoom(appSettings.defaultLoupeZoom);
+  }, [appSettings]);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [rollStatus, setRollStatus] = useState(roll.status);
+  const [cacheProgress, setCacheProgress] = useState<RollCacheProgress | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoEntry[]>([]);
+
+  const [loupePos, setLoupePos] = useState<{
+    visible: boolean;
+    clientX: number;
+    clientY: number;
+    relX: number;
+    relY: number;
+    imgW: number;
+    imgH: number;
+  }>({ visible: false, clientX: 0, clientY: 0, relX: 0, relY: 0, imgW: 0, imgH: 0 });
+  const [compareLoupe, setCompareLoupe] = useState<{ active: boolean; nx: number; ny: number }>({
+    active: false,
+    nx: 0.5,
+    ny: 0.5,
+  });
+  const loupeFlipRef = useRef<{ x: boolean; y: boolean }>({ x: false, y: false });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const lastStageWheelRef = useRef<number>(0);
+  const requestedPreviewIds = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const win = getCurrentWindow();
+    win.setFullscreen(immersive).catch(() => {});
+    return () => {
+      if (immersive) {
+        win.setFullscreen(false).catch(() => {});
+      }
+    };
+  }, [immersive]);
+
+  const loupeActive = mouseLoupeHeld || spaceHeld;
+
+  const barrelMapUrl = useMemo(() => {
+    const size = 128;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    const imgData = ctx.createImageData(size, size);
+    const data = imgData.data;
+    const half = size / 2;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const nx = (x - half) / half;
+        const ny = (y - half) / half;
+        const r = Math.sqrt(nx * nx + ny * ny);
+        const edge = Math.max(0, (r - 0.52) / 0.9);
+        const strength = edge * edge * edge;
+        const dx = Math.max(-1, Math.min(1, nx * strength * 1.35));
+        const dy = Math.max(-1, Math.min(1, ny * strength * 1.35));
+        const idx = (y * size + x) * 4;
+        data[idx] = Math.round(128 + dx * 127);
+        data[idx + 1] = Math.round(128 + dy * 127);
+        data[idx + 2] = 128;
+        data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return canvas.toDataURL("image/png");
+  }, []);
+
+  const lastProgressReloadRef = useRef<number>(0);
+
+  const loadPhotos = useCallback(
+    async (triggerWarm = false) => {
+      const list = collection
+        ? await invoke<PhotoItem[]>("list_collection_photos", { collectionId: collection.id })
+        : await invoke<PhotoItem[]>("list_roll_photos", { rollId: roll.id });
+      setPhotos(list);
+      setLoading(false);
+      setActiveId((prev) => {
+        if (prev && list.some((p) => p.id === prev)) return prev;
+        return list[0]?.id ?? null;
+      });
+      if (!collection && triggerWarm && list.some((p) => !p.thumbPath)) {
+        invoke("warm_roll_cache", { rollId: roll.id }).catch(() => {});
+      }
+    },
+    [roll.id, collection]
+  );
+
+  useEffect(() => {
+    loadPhotos(true);
+    let unlisten: (() => void) | null = null;
+    listen<RollCacheProgress>("roll-cache-progress", (ev) => {
+      if (ev.payload.rollId !== roll.id) return;
+      if (ev.payload.done >= ev.payload.total) {
+        setCacheProgress(null);
+      } else {
+        setCacheProgress(ev.payload);
+      }
+      const now = Date.now();
+      if (
+        ev.payload.done <= 3 ||
+        ev.payload.done === ev.payload.total ||
+        now - lastProgressReloadRef.current >= 500
+      ) {
+        lastProgressReloadRef.current = now;
+        loadPhotos(false);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    let unlistenOrient: (() => void) | null = null;
+    listen<{ rollId: string; done: number; total: number }>("auto-orient-progress", (ev) => {
+      if (ev.payload.rollId !== roll.id) return;
+      if (ev.payload.done >= ev.payload.total) {
+        setOrientProgress(null);
+      } else {
+        setOrientProgress({ done: ev.payload.done, total: ev.payload.total });
+      }
+    }).then((fn) => {
+      unlistenOrient = fn;
+    });
+
+    return () => {
+      if (unlisten) unlisten();
+      if (unlistenOrient) unlistenOrient();
+    };
+  }, [loadPhotos, roll.id]);
+
+  const counts = useMemo(() => {
+    let picked = 0;
+    let rejected = 0;
+    let unflagged = 0;
+    for (const p of photos) {
+      if (p.pickStatus === "picked") picked++;
+      else if (p.pickStatus === "rejected") rejected++;
+      else unflagged++;
+    }
+    return { all: photos.length, picked, rejected, unflagged };
+  }, [photos]);
+
+  const filteredPhotos = useMemo(() => {
+    if (filter === "all") return photos;
+    return photos.filter((p) => p.pickStatus === filter);
+  }, [photos, filter]);
+
+  const activeIndex = useMemo(() => {
+    if (!activeId) return 0;
+    const idx = filteredPhotos.findIndex((p) => p.id === activeId);
+    return idx >= 0 ? idx : 0;
+  }, [filteredPhotos, activeId]);
+
+  const activePhoto = filteredPhotos[activeIndex] ?? null;
+
+  useEffect(() => {
+    if (activePhoto && activePhoto.id !== activeId) {
+      setActiveId(activePhoto.id);
+    }
+    setDraftEdit(null);
+  }, [activePhoto, activeId]);
+
+  const activeEdit = useMemo(
+    () => draftEdit ?? parsePhotoEdit(activePhoto?.editJson),
+    [draftEdit, activePhoto?.editJson]
+  );
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ w: rect.width, h: rect.height });
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading, editOpen, compareMode, immersive]);
+
+  const imgBox = useMemo(() => {
+    if (!activePhoto) {
+      return { w: 0, h: 0, unrotW: 0, unrotH: 0 };
+    }
+    const availW = stageSize.w > 0 ? stageSize.w : Math.max(400, window.innerWidth - (editOpen ? 320 : 48));
+    const availH = stageSize.h > 0 ? stageSize.h : Math.max(300, window.innerHeight - 190);
+    const natW = naturalSize.w > 0 ? naturalSize.w : 1500;
+    const natH = naturalSize.h > 0 ? naturalSize.h : 1000;
+    const isQuarter = activePhoto.rotation % 180 !== 0;
+    const dispNatW = isQuarter ? natH : natW;
+    const dispNatH = isQuarter ? natW : natH;
+    const padW = Math.max(100, availW - 36);
+    const padH = Math.max(100, availH - 36);
+    const scale = Math.min(padW / dispNatW, padH / dispNatH);
+    const w = Math.max(1, Math.round(dispNatW * scale));
+    const h = Math.max(1, Math.round(dispNatH * scale));
+    return {
+      w,
+      h,
+      unrotW: isQuarter ? h : w,
+      unrotH: isQuarter ? w : h,
+    };
+  }, [activePhoto, stageSize.w, stageSize.h, naturalSize.w, naturalSize.h, immersive, editOpen]);
+
+  const handleFilmstripSelect = useCallback(
+    (e: React.MouseEvent, p: PhotoItem, idx: number) => {
+      if (compareMode) {
+        setCompareIds((prev) => {
+          if (prev.includes(p.id)) {
+            const next = prev.filter((id) => id !== p.id);
+            return next.length > 0 ? next : [p.id];
+          }
+          return [...prev, p.id].slice(-4);
+        });
+      } else if (e.shiftKey) {
+        const anchor = lastSelectAnchorRef.current ?? activeIndex;
+        const start = Math.min(anchor, idx);
+        const end = Math.max(anchor, idx);
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (let i = start; i <= end; i++) {
+            if (filteredPhotos[i]) next.add(filteredPhotos[i].id);
+          }
+          return next;
+        });
+      } else if (e.ctrlKey || e.metaKey) {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(p.id)) next.delete(p.id);
+          else next.add(p.id);
+          return next;
+        });
+        lastSelectAnchorRef.current = idx;
+      } else {
+        lastSelectAnchorRef.current = idx;
+      }
+      setActiveId(p.id);
+    },
+    [compareMode, activeIndex, filteredPhotos]
+  );
+
+  const handleFilmstripToggleCheck = useCallback(
+    (e: React.MouseEvent, p: PhotoItem, idx: number) => {
+      e.stopPropagation();
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(p.id)) next.delete(p.id);
+        else next.add(p.id);
+        return next;
+      });
+      lastSelectAnchorRef.current = idx;
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!activePhoto) return;
+
+    const ensurePreview = (p: PhotoItem) => {
+      if (p.previewPath) {
+        const img = new Image();
+        img.src = convertFileSrc(p.previewPath);
+      } else if (!requestedPreviewIds.current.has(p.id)) {
+        requestedPreviewIds.current.add(p.id);
+        invoke<string>("get_photo_cached_path", { photoId: p.id, tier: "preview" })
+          .then((cachedPath) => {
+            setPhotos((prev) =>
+              prev.map((item) =>
+                item.id === p.id ? { ...item, previewPath: cachedPath } : item
+              )
+            );
+          })
+          .catch(() => {
+            requestedPreviewIds.current.delete(p.id);
+          });
+      }
+    };
+
+    ensurePreview(activePhoto);
+
+    const timer = window.setTimeout(() => {
+      const neighbors = [
+        filteredPhotos[activeIndex + 1],
+        filteredPhotos[activeIndex - 1],
+      ].filter((p): p is PhotoItem => Boolean(p));
+      for (const n of neighbors) {
+        ensurePreview(n);
+      }
+    }, 150);
+
+    return () => window.clearTimeout(timer);
+  }, [activePhoto, activeIndex, filteredPhotos]);
+
+  const applyPhotoPatch = useCallback(
+    async (
+      photo: PhotoItem,
+      patch: { pickStatus?: PhotoItem["pickStatus"]; rating?: number; rotation?: number },
+      recordUndo = true
+    ) => {
+      const nextPick = patch.pickStatus ?? photo.pickStatus;
+      const nextRating = patch.rating ?? photo.rating;
+      const nextRotation =
+        patch.rotation !== undefined ? ((patch.rotation % 360) + 360) % 360 : photo.rotation;
+
+      if (
+        nextPick === photo.pickStatus &&
+        nextRating === photo.rating &&
+        nextRotation === photo.rotation
+      ) {
+        return;
+      }
+
+      setPhotos((prev) =>
+        prev.map((item) =>
+          item.id === photo.id
+            ? { ...item, pickStatus: nextPick, rating: nextRating, rotation: nextRotation }
+            : item
+        )
+      );
+
+      if (recordUndo) {
+        setUndoStack((prev) => [
+          ...prev.slice(-49),
+          {
+            photoId: photo.id,
+            prevPick: photo.pickStatus,
+            prevRating: photo.rating,
+            prevRotation: photo.rotation,
+            prevEditJson: photo.editJson,
+            nextPick,
+            nextRating,
+            nextRotation,
+            nextEditJson: photo.editJson,
+          },
+        ]);
+        setRedoStack([]);
+      }
+
+      await invoke("update_photo_culling", {
+        photoId: photo.id,
+        pickStatus: patch.pickStatus ?? null,
+        rating: patch.rating ?? null,
+        rotation: patch.rotation !== undefined ? nextRotation : null,
+      });
+      onRollUpdated();
+    },
+    [onRollUpdated]
+  );
+
+  const commitPhotoEdit = useCallback(
+    async (photo: PhotoItem, nextEdit: PhotoEditParams, nextRotationOverride?: number) => {
+      const nextRot =
+        nextRotationOverride !== undefined
+          ? ((nextRotationOverride % 360) + 360) % 360
+          : photo.rotation;
+      const nextJson = JSON.stringify(nextEdit);
+      setDraftEdit(null);
+      if (nextJson === photo.editJson && nextRot === photo.rotation) return;
+
+      setPhotos((prev) =>
+        prev.map((item) =>
+          item.id === photo.id ? { ...item, rotation: nextRot, editJson: nextJson } : item
+        )
+      );
+      setUndoStack((prev) => [
+        ...prev.slice(-49),
+        {
+          photoId: photo.id,
+          prevPick: photo.pickStatus,
+          prevRating: photo.rating,
+          prevRotation: photo.rotation,
+          prevEditJson: photo.editJson,
+          nextPick: photo.pickStatus,
+          nextRating: photo.rating,
+          nextRotation: nextRot,
+          nextEditJson: nextJson,
+        },
+      ]);
+      setRedoStack([]);
+
+      await invoke("update_photo_edit", {
+        photoId: photo.id,
+        rotation: nextRot,
+        editJson: nextJson,
+      });
+      onRollUpdated();
+    },
+    [onRollUpdated]
+  );
+
+  const applyAspectPreset = useCallback(
+    (photo: PhotoItem, presetKey: string) => {
+      const base = parsePhotoEdit(photo.editJson);
+      if (presetKey === "original") {
+        commitPhotoEdit(photo, {
+          ...base,
+          aspectRatio: "original",
+          cropX: 0,
+          cropY: 0,
+          cropW: 1,
+          cropH: 1,
+        });
+        return;
+      }
+      if (presetKey === "free") {
+        commitPhotoEdit(photo, { ...base, aspectRatio: "free" });
+        return;
+      }
+      const targetRatio = ASPECT_RATIO_PRESETS.find((p) => p.key === presetKey)?.ratio;
+      if (!targetRatio || imgBox.w <= 0 || imgBox.h <= 0) {
+        commitPhotoEdit(photo, { ...base, aspectRatio: presetKey });
+        return;
+      }
+      const imgAspect = imgBox.w / imgBox.h;
+      let cropW = 1;
+      let cropH = 1;
+      if (targetRatio > imgAspect) {
+        cropH = imgAspect / targetRatio;
+      } else {
+        cropW = targetRatio / imgAspect;
+      }
+      const cropX = (1 - cropW) / 2;
+      const cropY = (1 - cropH) / 2;
+      commitPhotoEdit(photo, {
+        ...base,
+        aspectRatio: presetKey,
+        cropX: Number(cropX.toFixed(4)),
+        cropY: Number(cropY.toFixed(4)),
+        cropW: Number(cropW.toFixed(4)),
+        cropH: Number(cropH.toFixed(4)),
+      });
+    },
+    [commitPhotoEdit, imgBox.w, imgBox.h]
+  );
+
+  const handleUndo = useCallback(async () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev, last]);
+    setDraftEdit(null);
+    setPhotos((prev) =>
+      prev.map((item) =>
+        item.id === last.photoId
+          ? {
+              ...item,
+              pickStatus: last.prevPick,
+              rating: last.prevRating,
+              rotation: last.prevRotation,
+              editJson: last.prevEditJson,
+            }
+          : item
+      )
+    );
+    await invoke("update_photo_culling", {
+      photoId: last.photoId,
+      pickStatus: last.prevPick,
+      rating: last.prevRating,
+      rotation: last.prevRotation,
+    });
+    if (last.prevEditJson !== last.nextEditJson) {
+      await invoke("update_photo_edit", {
+        photoId: last.photoId,
+        rotation: last.prevRotation,
+        editJson: last.prevEditJson,
+      });
+    }
+    onRollUpdated();
+  }, [undoStack, onRollUpdated]);
+
+  const handleRedo = useCallback(async () => {
+    const last = redoStack[redoStack.length - 1];
+    if (!last) return;
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev, last]);
+    setDraftEdit(null);
+    setPhotos((prev) =>
+      prev.map((item) =>
+        item.id === last.photoId
+          ? {
+              ...item,
+              pickStatus: last.nextPick,
+              rating: last.nextRating,
+              rotation: last.nextRotation,
+              editJson: last.nextEditJson,
+            }
+          : item
+      )
+    );
+    await invoke("update_photo_culling", {
+      photoId: last.photoId,
+      pickStatus: last.nextPick,
+      rating: last.nextRating,
+      rotation: last.nextRotation,
+    });
+    if (last.prevEditJson !== last.nextEditJson) {
+      await invoke("update_photo_edit", {
+        photoId: last.photoId,
+        rotation: last.nextRotation,
+        editJson: last.nextEditJson,
+      });
+    }
+    onRollUpdated();
+  }, [redoStack, onRollUpdated]);
+
+  const toggleCompareMode = useCallback(() => {
+    setCompareMode((prev) => {
+      if (prev) return false;
+      if (compareIds.length >= 2) return true;
+      const seed: string[] = [];
+      if (activePhoto) seed.push(activePhoto.id);
+      const next = filteredPhotos[activeIndex + 1] ?? filteredPhotos[activeIndex - 1];
+      if (next && !seed.includes(next.id)) seed.push(next.id);
+      setCompareIds(seed);
+      return seed.length >= 2;
+    });
+  }, [activePhoto, activeIndex, filteredPhotos, compareIds.length]);
+
+  const handleAutoEnhance = useCallback(
+    async (photo: PhotoItem) => {
+      setAutoBusy(true);
+      try {
+        const res = await invoke<{
+          temperature: number;
+          tint: number;
+          exposure: number;
+          highlights: number;
+          shadows: number;
+          contrast: number;
+          vibrance: number;
+        }>("compute_auto_enhance", { photoId: photo.id });
+        const base = parsePhotoEdit(photo.editJson);
+        await commitPhotoEdit(photo, { ...base, ...res });
+        setSyncNotice("已应用一键自动优化（支持 Ctrl+Z 撤销）");
+        setTimeout(() => setSyncNotice(null), 2400);
+      } catch (err) {
+        setSyncNotice(`自动优化失败：${String(err)}`);
+        setTimeout(() => setSyncNotice(null), 2800);
+      } finally {
+        setAutoBusy(false);
+      }
+    },
+    [commitPhotoEdit]
+  );
+
+  const handleSyncColorToRoll = useCallback(
+    async (scope: "picked" | "all") => {
+      if (!activePhoto) return;
+      const color = {
+        temperature: activeEdit.temperature,
+        tint: activeEdit.tint,
+        exposure: activeEdit.exposure,
+        highlights: activeEdit.highlights,
+        shadows: activeEdit.shadows,
+        contrast: activeEdit.contrast,
+        vibrance: activeEdit.vibrance,
+        invert: activeEdit.invert,
+      };
+      const updated = await invoke<number>("sync_color_to_roll", {
+        rollId: roll.id,
+        scope,
+        color,
+      });
+      await loadPhotos();
+      onRollUpdated();
+      setSyncNotice(
+        scope === "picked"
+          ? `已将当前调色同步至本卷 ${updated} 张保留片（原裁剪保留）`
+          : `已将当前调色同步至整卷 ${updated} 张照片（原裁剪保留）`
+      );
+      setTimeout(() => setSyncNotice(null), 2800);
+    },
+    [activePhoto, activeEdit, roll.id, loadPhotos, onRollUpdated]
+  );
+
+  const handleAutoOrientRoll = async () => {
+    if (orientBusy) return;
+    setOrientBusy(true);
+    setOrientBanner(null);
+    try {
+      const res = await invoke<{
+        scanned: number;
+        rotatedCount: number;
+        changes: {
+          photoId: string;
+          prevRotation: number;
+          nextRotation: number;
+          confidence: number;
+        }[];
+      }>("auto_orient_roll", { rollId: roll.id });
+      await loadPhotos();
+      onRollUpdated();
+      if (res.rotatedCount > 0) {
+        setOrientBanner({
+          message: `离线智能扶正完成：已自动转正 ${res.rotatedCount} / ${res.scanned} 张照片`,
+          undoItems: res.changes.map((c) => ({
+            photoId: c.photoId,
+            rotation: c.prevRotation,
+          })),
+        });
+      } else {
+        setOrientBanner({
+          message: `已检测全部 ${res.scanned} 张，所有照片方向均已正确`,
+        });
+      }
+    } catch (err) {
+      setOrientBanner({ message: `智能扶正失败：${String(err)}` });
+    } finally {
+      setOrientBusy(false);
+      setOrientProgress(null);
+    }
+  };
+
+  const handleUndoAutoOrient = async () => {
+    if (!orientBanner?.undoItems || orientBanner.undoItems.length === 0) return;
+    await invoke("restore_roll_rotations", {
+      rollId: roll.id,
+      items: orientBanner.undoItems,
+    });
+    await loadPhotos();
+    onRollUpdated();
+    setOrientBanner({ message: "已一键撤销本次批量扶正" });
+  };
+
+  const toggleArchiveRoll = async () => {
+    const nextStatus = rollStatus === "archived" ? "culling" : "archived";
+    setRollStatus(nextStatus);
+    await invoke("update_roll_status", { rollId: roll.id, status: nextStatus });
+    onRollUpdated();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (slideshowOpen) return;
+      if (
+        showExport ||
+        showContactExport ||
+        showPaperLayout ||
+        showEditRoll ||
+        collectionPickerIds
+      ) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setShowExport(false);
+          setShowContactExport(false);
+          setShowPaperLayout(false);
+          setShowEditRoll(false);
+          setCollectionPickerIds(null);
+        }
+        return;
+      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        setShowExport(true);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setLeftBarOpen((v) => !v);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setBottomPanelOpen((v) => !v);
+        return;
+      }
+
+      if (e.key === "?" || (e.shiftKey && e.key === "/")) {
+        e.preventDefault();
+        setShowShortcuts((v) => !v);
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (showShortcuts) setShowShortcuts(false);
+        else if (immersive) setImmersive(false);
+        else if (lightsOut) setLightsOut(false);
+        else if (gridMode) setGridMode(false);
+        else if (splitCompare !== "off") setSplitCompare("off");
+        else if (compareMode) setCompareMode(false);
+        else if (editOpen) setEditOpen(false);
+        else if (mouseLoupeHeld) setMouseLoupeHeld(false);
+        return;
+      }
+
+      if (e.key === "Enter" && gridMode && activePhoto) {
+        e.preventDefault();
+        setGridMode(false);
+        return;
+      }
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (!e.repeat) setSpaceHeld(true);
+        return;
+      }
+
+      if (e.key === "\\") {
+        e.preventDefault();
+        if (!e.repeat) setShowBefore(true);
+        return;
+      }
+
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        if (filteredPhotos.length > 0) {
+          const next = filteredPhotos[Math.min(activeIndex + 1, filteredPhotos.length - 1)];
+          setActiveId(next.id);
+        }
+        return;
+      }
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (filteredPhotos.length > 0) {
+          const prev = filteredPhotos[Math.max(activeIndex - 1, 0)];
+          setActiveId(prev.id);
+        }
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (lower === "e") {
+        e.preventDefault();
+        setGridMode(false);
+        setCompareMode(false);
+        setEditOpen((v) => !v);
+        return;
+      }
+      if (lower === "f") {
+        e.preventDefault();
+        setLightsOut(false);
+        setImmersive((v) => !v);
+        return;
+      }
+      if (lower === "o") {
+        e.preventDefault();
+        setLightsOut((v) => !v);
+        return;
+      }
+      if (lower === "s") {
+        e.preventDefault();
+        if (filteredPhotos.length > 0) setSlideshowOpen(true);
+        return;
+      }
+      if (lower === "g") {
+        e.preventDefault();
+        setCompareMode(false);
+        setSplitCompare("off");
+        setEditOpen(false);
+        setGridMode((v) => !v);
+        return;
+      }
+      if (lower === "c") {
+        e.preventDefault();
+        setGridMode(false);
+        setEditOpen(false);
+        setSplitCompare("off");
+        toggleCompareMode();
+        return;
+      }
+      if (lower === "y") {
+        e.preventDefault();
+        setGridMode(false);
+        setCompareMode(false);
+        setSplitCompare((prev) => (prev === "off" ? "curtain" : "off"));
+        return;
+      }
+
+      if (!activePhoto) return;
+
+      const advanceIfEnabled = () => {
+        if (!autoAdvance || filteredPhotos.length <= 1) return;
+        const next = filteredPhotos[Math.min(activeIndex + 1, filteredPhotos.length - 1)];
+        if (next && next.id !== activePhoto.id) {
+          setActiveId(next.id);
+        }
+      };
+
+      if (lower === "p") {
+        e.preventDefault();
+        applyPhotoPatch(activePhoto, { pickStatus: "picked" });
+        advanceIfEnabled();
+      } else if (lower === "x") {
+        e.preventDefault();
+        applyPhotoPatch(activePhoto, { pickStatus: "rejected" });
+        advanceIfEnabled();
+      } else if (lower === "u") {
+        e.preventDefault();
+        applyPhotoPatch(activePhoto, { pickStatus: "unflagged" });
+      } else if (lower === "r") {
+        e.preventDefault();
+        applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation + 90 });
+      } else if (lower === "l") {
+        e.preventDefault();
+        applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation - 90 });
+      } else if (["0", "1", "2", "3", "4", "5"].includes(e.key)) {
+        e.preventDefault();
+        applyPhotoPatch(activePhoto, { rating: Number(e.key) });
+        if (e.key !== "0") advanceIfEnabled();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        setSpaceHeld(false);
+      }
+      if (e.key === "\\") {
+        setShowBefore(false);
+      }
+    };
+
+    const onPointerUp = () => {
+      setMouseLoupeHeld(false);
+      setCompareLoupe((prev) => (prev.active ? { ...prev, active: false } : prev));
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [
+    activePhoto,
+    activeIndex,
+    filteredPhotos,
+    applyPhotoPatch,
+    handleUndo,
+    handleRedo,
+    toggleCompareMode,
+    showShortcuts,
+    immersive,
+    compareMode,
+    editOpen,
+    mouseLoupeHeld,
+    autoAdvance,
+    splitCompare,
+    gridMode,
+    lightsOut,
+    showExport,
+    showContactExport,
+    showPaperLayout,
+    showEditRoll,
+    collectionPickerIds,
+    slideshowOpen,
+  ]);
+
+  const comparePhotos = useMemo(() => {
+    return compareIds
+      .map((id) => photos.find((p) => p.id === id))
+      .filter((p): p is PhotoItem => Boolean(p))
+      .slice(0, 4);
+  }, [compareIds, photos]);
+
+  const updateLoupeFromClient = (clientX: number, clientY: number) => {
+    const rect = frameRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return;
+    const relX = Math.min(rect.width, Math.max(0, clientX - rect.left));
+    const relY = Math.min(rect.height, Math.max(0, clientY - rect.top));
+    setLoupePos({
+      visible: true,
+      clientX,
+      clientY,
+      relX,
+      relY,
+      imgW: rect.width,
+      imgH: rect.height,
+    });
+  };
+
+  const handleImagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (editOpen && editTab === "geometry") || splitCompare !== "off") return;
+    e.preventDefault();
+    updateLoupeFromClient(e.clientX, e.clientY);
+    setMouseLoupeHeld(true);
+  };
+
+  const handleImagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    updateLoupeFromClient(e.clientX, e.clientY);
+  };
+
+  const handleLoupeWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!loupeActive && !compareLoupe.active) return;
+    e.preventDefault();
+    const steps = [2.5, 4, 6, 8];
+    setLoupeZoom((curr) => {
+      const idx = steps.indexOf(curr);
+      const nextIdx =
+        e.deltaY < 0
+          ? Math.min(steps.length - 1, (idx === -1 ? 1 : idx) + 1)
+          : Math.max(0, (idx === -1 ? 1 : idx) - 1);
+      return steps[nextIdx];
+    });
+  };
+
+  const activeSrc = activePhoto?.previewPath
+    ? convertFileSrc(activePhoto.previewPath)
+    : activePhoto?.thumbPath
+    ? convertFileSrc(activePhoto.thumbPath)
+    : null;
+
+  useEffect(() => {
+    if (!onRegisterCommands) return;
+    const cmds: PaletteCommand[] = [
+      {
+        id: "wb-toggle-left",
+        group: "布局",
+        label: leftBarOpen ? "收起左侧胶卷目录" : "展开左侧胶卷目录",
+        shortcut: "Ctrl+B",
+        keywords: "sidebar left rolls panel",
+        run: () => setLeftBarOpen((v) => !v),
+      },
+      {
+        id: "wb-toggle-bottom",
+        group: "布局",
+        label: bottomPanelOpen ? "收起底部 35mm 胶片带" : "展开底部 35mm 胶片带",
+        shortcut: "Ctrl+J",
+        keywords: "filmstrip bottom panel",
+        run: () => setBottomPanelOpen((v) => !v),
+      },
+      {
+        id: "wb-toggle-right",
+        group: "布局",
+        label: editOpen ? "收起右侧调色编辑栏" : "展开右侧调色编辑栏",
+        shortcut: "E",
+        keywords: "edit color crop panel right",
+        run: () => {
+          setGridMode(false);
+          setCompareMode(false);
+          setEditOpen((v) => !v);
+        },
+      },
+      {
+        id: "wb-export-photos",
+        group: "导出",
+        label: "批量导出照片 (JPG / PNG)",
+        shortcut: "Ctrl+E",
+        keywords: "export jpg png watermark",
+        run: () => setShowExport(true),
+      },
+      {
+        id: "wb-contact-sheet",
+        group: "导出",
+        label: "导出 4K 整卷接触印样大图",
+        keywords: "contact sheet 35mm strip 4k",
+        run: () => setShowContactExport(true),
+      },
+      {
+        id: "wb-paper-layout",
+        group: "导出",
+        label: "A4 纸张排版设计工作台",
+        keywords: "a4 paper layout print zine",
+        run: () => setShowPaperLayout(true),
+      },
+      {
+        id: "wb-slideshow",
+        group: "视图",
+        label: "60fps 全屏幻灯片放映",
+        shortcut: "S",
+        keywords: "slideshow play fullscreen",
+        run: () => {
+          if (filteredPhotos.length > 0) setSlideshowOpen(true);
+        },
+      },
+      {
+        id: "wb-grid",
+        group: "视图",
+        label: gridMode ? "退出接触印相网格" : "打开接触印相网格",
+        shortcut: "G",
+        keywords: "grid contact sheet",
+        run: () => {
+          setCompareMode(false);
+          setSplitCompare("off");
+          setEditOpen(false);
+          setGridMode((v) => !v);
+        },
+      },
+      {
+        id: "wb-lights-out",
+        group: "视图",
+        label: lightsOut ? "关闭暗房熄灯看图" : "开启暗房熄灯看图",
+        shortcut: "O",
+        keywords: "lights out dim darkroom",
+        run: () => setLightsOut((v) => !v),
+      },
+    ];
+    if (!collection) {
+      cmds.push(
+        {
+          id: "wb-auto-orient",
+          group: "工具",
+          label: "一键离线智能扶正整卷",
+          keywords: "orient rotate ai auto",
+          run: () => handleAutoOrientRoll(),
+        },
+        {
+          id: "wb-edit-roll",
+          group: "胶卷",
+          label: "编辑当前胶卷档案信息",
+          keywords: "rename film camera lens meta",
+          run: () => setShowEditRoll(true),
+        }
+      );
+    }
+    onRegisterCommands(cmds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    onRegisterCommands,
+    leftBarOpen,
+    bottomPanelOpen,
+    editOpen,
+    gridMode,
+    lightsOut,
+    collection,
+    filteredPhotos.length,
+  ]);
+
+  return (
+    <div
+      className={`flex h-screen w-screen flex-col transition-colors duration-300 ${
+        lightsOut ? "bg-[#060608] text-[#F2F2F5]" : "bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      }`}
+    >
+      {!immersive && (
+        <header
+          data-tauri-drag-region
+          className={`flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] pr-2.5 pl-3 transition-opacity duration-300 ${
+            lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              onClick={onBack}
+              className="flex h-7 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
+              胶卷库
+            </button>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                {roll.title}
+              </span>
+              {roll.filmStock && (
+                <span className="hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)] sm:inline">
+                  {roll.filmStock}
+                </span>
+              )}
+              {activePhoto && (
+                <span className="tabular-nums font-mono text-[11.5px] text-[var(--text-muted)]">
+                  {String(activeIndex + 1).padStart(2, "0")} /{" "}
+                  {String(filteredPhotos.length).padStart(2, "0")}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11.5px]">
+            {(
+              [
+                { key: "all", label: `全部 ${counts.all}` },
+                { key: "picked", label: `保留 ${counts.picked}` },
+                { key: "rejected", label: `废片 ${counts.rejected}` },
+                { key: "unflagged", label: `未筛 ${counts.unflagged}` },
+              ] as { key: FilterKey; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setFilter(tab.key)}
+                className={`tabular-nums rounded-md px-2.5 py-1 font-medium transition ${
+                  filter === tab.key
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {cacheProgress && (
+              <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 tabular-nums text-[10.5px] text-[var(--text-secondary)]">
+                缓存 {cacheProgress.done}/{cacheProgress.total}
+              </span>
+            )}
+
+            {orientBusy && (
+              <span className="flex items-center gap-1 rounded border border-[#E8A849]/35 bg-[#E8A849]/12 px-2 py-0.5 tabular-nums text-[10.5px] text-[#E8A849]">
+                <Compass className="h-3 w-3 animate-spin" />
+                {orientProgress
+                  ? `扶正 ${orientProgress.done}/${orientProgress.total}`
+                  : "扶正中..."}
+              </span>
+            )}
+
+            {selectedIds.size > 0 && (
+              <div className="flex items-center gap-1 rounded-lg border border-[#0A84FF]/35 bg-[#0A84FF]/12 px-2 py-1 text-[11px]">
+                <span className="tabular-nums font-medium text-[#64B5FF]">
+                  已选 {selectedIds.size}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCollectionPickerIds(Array.from(selectedIds))}
+                  className="rounded px-1 text-[#E8A849] transition hover:bg-white/[0.08]"
+                >
+                  放入清单
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set(filteredPhotos.map((p) => p.id)))}
+                  className="rounded px-1 text-[var(--text-secondary)] transition hover:bg-white/[0.08] hover:text-[var(--text-primary)]"
+                >
+                  全选
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  className="rounded px-1 text-[var(--text-muted)] transition hover:bg-white/[0.08] hover:text-[var(--text-primary)]"
+                >
+                  清空
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+              <button
+                onClick={() => {
+                  setCompareMode(false);
+                  setSplitCompare("off");
+                  setEditOpen(false);
+                  setGridMode((v) => !v);
+                }}
+                title="暗房接触印相网格视图 (G)"
+                className={`flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition ${
+                  gridMode
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span className="hidden lg:inline">网格</span>
+              </button>
+              <button
+                onClick={() => {
+                  setGridMode(false);
+                  toggleCompareMode();
+                }}
+                title="并排对比 2~4 张 (C)"
+                className={`flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition ${
+                  compareMode
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <LightboxCompareIcon className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">对比</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setLeftBarOpen((v) => !v)}
+                title={leftBarOpen ? "收起左侧胶卷目录 (Ctrl+B)" : "展开左侧胶卷目录 (Ctrl+B)"}
+                className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
+                  leftBarOpen
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setBottomPanelOpen((v) => !v)}
+                title={bottomPanelOpen ? "收起底部胶片带 (Ctrl+J)" : "展开底部胶片带 (Ctrl+J)"}
+                className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
+                  bottomPanelOpen
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <PanelBottom className="h-3.5 w-3.5" strokeWidth={1.6} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGridMode(false);
+                  setCompareMode(false);
+                  setEditOpen((v) => !v);
+                }}
+                title={editOpen ? "收起右侧调色编辑栏 (E)" : "展开右侧调色编辑栏 (E)"}
+                className={`flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition ${
+                  editOpen
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <PanelRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                <span className="hidden xl:inline">编辑</span>
+              </button>
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  setMoreMenuOpen((v) => !v);
+                }}
+                title="更多工具与视图（扶正 / 幻灯片 / 熄灯 / 归档 / 快捷键）"
+                className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
+                  moreMenuOpen || lightsOut
+                    ? "border-[var(--border-strong)] bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <MoreHorizontal className="h-4 w-4" strokeWidth={1.6} />
+              </button>
+
+              {moreMenuOpen && (
+                <>
+                  <div
+                    onClick={() => setMoreMenuOpen(false)}
+                    className="fixed inset-0 z-40"
+                  />
+                  <div className="absolute right-0 top-9 z-50 w-52 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
+                    {!collection && (
+                      <button
+                        type="button"
+                        disabled={orientBusy || photos.length === 0}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          handleAutoOrientRoll();
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Compass className="h-3.5 w-3.5 text-[#E8A849]" />
+                          一键智能扶正整卷
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={filteredPhotos.length === 0}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setSlideshowOpen(true);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Play className="h-3.5 w-3.5 text-[#8E8E93]" />
+                        全屏幻灯片放映
+                      </span>
+                      <span className="font-mono text-[10px] text-[#8E8E93]">S</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setLightsOut((v) => !v);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Moon className={`h-3.5 w-3.5 ${lightsOut ? "text-[#E8A849]" : "text-[#8E8E93]"}`} />
+                        {lightsOut ? "关闭熄灯看图" : "暗房熄灯看图"}
+                      </span>
+                      <span className="font-mono text-[10px] text-[#8E8E93]">O</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setGridMode(false);
+                        setLightsOut(false);
+                        setImmersive(true);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Maximize2 className="h-3.5 w-3.5 text-[#8E8E93]" />
+                        全屏沉浸审阅
+                      </span>
+                      <span className="font-mono text-[10px] text-[#8E8E93]">F</span>
+                    </button>
+
+                    {!collection && (
+                      <>
+                        <div className="my-1 h-px bg-white/[0.08]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            setShowEditRoll(true);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                        >
+                          <Pencil className="h-3.5 w-3.5 text-[#8E8E93]" />
+                          编辑胶卷档案信息
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            toggleArchiveRoll();
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                        >
+                          <Archive
+                            className={`h-3.5 w-3.5 ${
+                              rollStatus === "archived" ? "text-[#34C759]" : "text-[#8E8E93]"
+                            }`}
+                          />
+                          {rollStatus === "archived" ? "已归档（切回选片中）" : "标记为已归档"}
+                        </button>
+                      </>
+                    )}
+
+                    <div className="my-1 h-px bg-white/[0.08]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setShowShortcuts(true);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <HelpCircle className="h-3.5 w-3.5 text-[#8E8E93]" />
+                        快捷键速查
+                      </span>
+                      <span className="font-mono text-[10px] text-[#8E8E93]">?</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="relative flex items-center">
+              <button
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  setShowExport(true);
+                }}
+                title="批量导出 JPG / PNG (Ctrl+E)"
+                className="flex h-7 items-center gap-1.5 rounded-l-lg bg-[var(--cta-bg)] pl-3 pr-2 text-[12px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
+                {selectedIds.size > 0 ? `导出 (${selectedIds.size})` : "导出"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setExportMenuOpen((v) => !v);
+                }}
+                title="更多导出方式：4K 接触印样 / A4 排版设计"
+                className="flex h-7 items-center justify-center rounded-r-lg border-l border-black/15 bg-[var(--cta-bg)] px-1.5 text-[var(--cta-text)] transition hover:opacity-90"
+              >
+                <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+
+              {exportMenuOpen && (
+                <>
+                  <div
+                    onClick={() => setExportMenuOpen(false)}
+                    className="fixed inset-0 z-40"
+                  />
+                  <div className="absolute right-0 top-9 z-50 w-52 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setShowExport(true);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Download className="h-3.5 w-3.5 text-[#0A84FF]" />
+                        批量导出照片
+                      </span>
+                      <span className="font-mono text-[10px] text-[#8E8E93]">Ctrl+E</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={filteredPhotos.length === 0}
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setShowContactExport(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5 text-[#E8A849]" />
+                      导出 4K 接触印样大图
+                    </button>
+                    <button
+                      type="button"
+                      disabled={filteredPhotos.length === 0}
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setShowPaperLayout(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-[#30D158]" />
+                      A4 纸张排版设计工作台
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+            <WindowControls />
+          </div>
+        </header>
+      )}
+
+      <div className="flex flex-1 overflow-hidden">
+      {leftBarOpen && !immersive && (
+        <aside className="flex w-[204px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
+            <span>快速切卷 / 清单</span>
+            <button
+              type="button"
+              onClick={() => setLeftBarOpen(false)}
+              className="rounded p-0.5 hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+          <div className="flex-1 space-y-4 overflow-y-auto p-2">
+            <div>
+              <div className="mb-1 px-1.5 text-[10px] font-medium text-[var(--text-muted)] uppercase">
+                胶卷 ({rolls.filter((r) => r.status !== "pending").length})
+              </div>
+              <div className="space-y-0.5">
+                {rolls
+                  .filter((r) => r.status !== "pending")
+                  .map((r) => {
+                    const isCur = !collection && r.id === roll.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => onSwitchRoll?.(r.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition ${
+                          isCur
+                            ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                            : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <Film className="h-3 w-3 shrink-0 opacity-65" />
+                          <span className="truncate">{r.title}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-[10px] opacity-60">
+                          {r.totalPhotos}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {collections.length > 0 && (
+              <div>
+                <div className="mb-1 px-1.5 text-[10px] font-medium text-[var(--text-muted)] uppercase">
+                  我的清单 ({collections.length})
+                </div>
+                <div className="space-y-0.5">
+                  {collections.map((c) => {
+                    const isCur = collection?.id === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => onSwitchCollection?.(c.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition ${
+                          isCur
+                            ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                            : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          {c.isSystem ? (
+                            <Heart className="h-3 w-3 shrink-0 fill-[#FF453A] text-[#FF453A]" />
+                          ) : (
+                            <FolderHeart className="h-3 w-3 shrink-0 text-[#E8A849]" />
+                          )}
+                          <span className="truncate">{c.name}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-[10px] opacity-60">
+                          {c.photoCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
+      <main
+        ref={stageRef}
+        onWheel={(e) => {
+          if (loupeActive || compareLoupe.active || gridMode) return;
+          if (!immersive && !lightsOut) return;
+          if (filteredPhotos.length <= 1) return;
+          const now = performance.now();
+          if (now - lastStageWheelRef.current < 120) return;
+          lastStageWheelRef.current = now;
+          if (e.deltaY > 0) {
+            const next = filteredPhotos[Math.min(activeIndex + 1, filteredPhotos.length - 1)];
+            if (next) setActiveId(next.id);
+          } else if (e.deltaY < 0) {
+            const prev = filteredPhotos[Math.max(activeIndex - 1, 0)];
+            if (prev) setActiveId(prev.id);
+          }
+        }}
+        onContextMenu={(e) => {
+          if (immersive || lightsOut) {
+            e.preventDefault();
+            setImmersive(false);
+            setLightsOut(false);
+          }
+        }}
+        style={loupeActive ? { cursor: BLACK_ARROW_CURSOR } : undefined}
+        className={`relative flex flex-1 items-center justify-center overflow-hidden transition-colors duration-300 ${
+          lightsOut ? "bg-[#060608]" : "bg-[var(--bg-canvas)]"
+        } ${gridMode ? "p-0" : "p-4"}`}
+      >
+        {immersive && (
+          <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
+            {activePhoto && (
+              <span className="rounded-full bg-black/65 px-3 py-1 tabular-nums text-[12px] text-[#E5E5EA] backdrop-blur-md">
+                {activeIndex + 1} / {filteredPhotos.length} ·{" "}
+                {activePhoto.pickStatus === "picked"
+                  ? "已保留"
+                  : activePhoto.pickStatus === "rejected"
+                  ? "废片"
+                  : "未筛"}
+              </span>
+            )}
+            <button
+              onClick={() => setImmersive(false)}
+              className="flex h-8 items-center gap-1.5 rounded-full bg-black/65 px-3 text-[12px] text-[#F5F5F7] backdrop-blur-md hover:bg-black/85"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              退出全屏 (右键 / Esc)
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="text-[13px] text-[#8E8E93]">正在加载胶卷底片...</div>
+        ) : filteredPhotos.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 text-center">
+            <p className="text-[14px] text-[#A1A1A6]">当前筛选条件下没有照片</p>
+            <button
+              onClick={() => setFilter("all")}
+              className="rounded-full bg-white/[0.08] px-4 py-1.5 text-[12px] text-[#F5F5F7] hover:bg-white/[0.14]"
+            >
+              查看全部 {counts.all} 张
+            </button>
+          </div>
+        ) : gridMode ? (
+          <ContactSheet
+            roll={roll}
+            photos={filteredPhotos}
+            activeId={activePhoto?.id ?? null}
+            selectedIds={selectedIds}
+            onSelect={handleFilmstripSelect}
+            onOpenSingle={(p) => {
+              setActiveId(p.id);
+              setGridMode(false);
+            }}
+            onToggleCheck={handleFilmstripToggleCheck}
+            onQuickPick={(p, status) => applyPhotoPatch(p, { pickStatus: status })}
+            onExportSheet={() => setShowContactExport(true)}
+          />
+        ) : compareMode && comparePhotos.length >= 2 ? (
+          <div
+            onWheel={handleLoupeWheel}
+            style={compareLoupe.active ? { cursor: BLACK_ARROW_CURSOR } : undefined}
+            className="relative flex h-full w-full flex-col gap-2"
+          >
+            <div className="flex shrink-0 items-center justify-between px-1 text-[11px] text-[var(--text-muted)]">
+              <span>并排对比 {comparePhotos.length} 张 · 长按左键同步放大检视合焦（滚轮调倍率）</span>
+              <span className="font-mono text-[#E8A849]/85">
+                {compareLoupe.active ? `同步放大 ${loupeZoom.toFixed(1)}×` : "SYNC LOUPE READY"}
+              </span>
+            </div>
+            <div
+              className={`grid flex-1 gap-3 overflow-hidden ${
+                comparePhotos.length <= 2 ? "grid-cols-2" : "grid-cols-2 grid-rows-2"
+              }`}
+            >
+              {comparePhotos.map((p) => {
+                const src = p.previewPath
+                  ? convertFileSrc(p.previewPath)
+                  : p.thumbPath
+                  ? convertFileSrc(p.thumbPath)
+                  : null;
+                const isSelected = p.id === activePhoto?.id;
+                const isCircle = loupeShape === "circle";
+                const loupeDia = comparePhotos.length <= 2 ? 210 : 156;
+                const bezel = isCircle ? 12 : 10;
+
+                const updateComparePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0 || rect.height <= 0) return;
+                  const nx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+                  const ny = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+                  setCompareLoupe({ active: true, nx, ny });
+                };
+
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => setActiveId(p.id)}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      if ((e.target as HTMLElement).closest("button")) return;
+                      e.preventDefault();
+                      setActiveId(p.id);
+                      updateComparePointer(e);
+                    }}
+                    onPointerMove={(e) => {
+                      if (!compareLoupe.active) return;
+                      updateComparePointer(e);
+                    }}
+                    className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#161619] p-3 transition ${
+                      isSelected ? "border-[#0A84FF]" : "border-white/[0.08]"
+                    }`}
+                  >
+                    {src ? (
+                      <img
+                        src={src}
+                        alt={p.fileName}
+                        draggable={false}
+                        style={{ transform: `rotate(${p.rotation}deg)` }}
+                        className={`max-h-full max-w-full object-contain transition-[filter,transform] duration-150 ${
+                          compareLoupe.active ? "brightness-[0.52]" : ""
+                        }`}
+                      />
+                    ) : (
+                      <span className="text-[12px] text-[#636366]">预览生成中...</span>
+                    )}
+
+                    {compareLoupe.active && src && (
+                      <div
+                        style={{
+                          width: loupeDia + bezel * 2,
+                          height: loupeDia + bezel * 2,
+                          padding: bezel,
+                          background: isCircle
+                            ? "linear-gradient(135deg, #36363d 0%, #19191e 48%, #28282f 100%)"
+                            : "linear-gradient(145deg, #2d2d33 0%, #17171b 52%, #222228 100%)",
+                          boxShadow:
+                            "0 20px 48px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.18), inset 0 1px 2px rgba(255,255,255,0.2)",
+                        }}
+                        className={`pointer-events-none absolute top-1/2 left-1/2 z-20 -translate-x-1/2 -translate-y-1/2 ${
+                          isCircle ? "rounded-full" : "rounded-2xl"
+                        }`}
+                      >
+                        <div
+                          style={{
+                            width: loupeDia,
+                            height: loupeDia,
+                            backgroundImage: `url("${src}")`,
+                            backgroundSize: `${loupeZoom * 100}%`,
+                            backgroundPosition: `${compareLoupe.nx * 100}% ${compareLoupe.ny * 100}%`,
+                            backgroundRepeat: "no-repeat",
+                            filter: "brightness(1.15) contrast(1.06)",
+                            boxShadow:
+                              "inset 0 0 26px 8px rgba(0,0,0,0.58), inset 0 0 0 1.5px rgba(8,8,10,0.95)",
+                          }}
+                          className={`relative overflow-hidden bg-[#09090B] ${
+                            isCircle ? "rounded-full" : "rounded-[10px]"
+                          }`}
+                        >
+                          <span
+                            className={`absolute rounded bg-black/65 px-1.5 py-0.5 font-mono text-[9px] text-white/85 backdrop-blur-sm ${
+                              isCircle ? "bottom-2 left-1/2 -translate-x-1/2" : "right-1.5 bottom-1.5"
+                            }`}
+                          >
+                            {loupeZoom.toFixed(1)}×
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 tabular-nums text-[11px] backdrop-blur-md">
+                      <span>{String(p.frameIndex).padStart(2, "0")}</span>
+                      {p.pickStatus === "picked" && (
+                        <span className="text-[#30D158]">· 保留</span>
+                      )}
+                      {p.pickStatus === "rejected" && (
+                        <span className="text-[#FF453A]">· 废片</span>
+                      )}
+                    </div>
+                    <div className="absolute right-3 bottom-3 flex items-center gap-1.5">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          applyPhotoPatch(p, { pickStatus: "picked" });
+                        }}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition ${
+                          p.pickStatus === "picked"
+                            ? "bg-[#30D158] text-black"
+                            : "bg-black/70 text-[#E5E5EA] hover:bg-[#30D158]/80 hover:text-black"
+                        }`}
+                      >
+                        保留
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          applyPhotoPatch(p, { pickStatus: "rejected" });
+                        }}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition ${
+                          p.pickStatus === "rejected"
+                            ? "bg-[#FF453A] text-white"
+                            : "bg-black/70 text-[#E5E5EA] hover:bg-[#FF453A]/80"
+                        }`}
+                      >
+                        废片
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : activePhoto ? (
+          <div
+            onWheel={handleLoupeWheel}
+            className="relative flex h-full w-full items-center justify-center"
+          >
+            <ColorGradeFilter id="flimini-grade-main" edit={activeEdit} />
+            {activeSrc ? (
+              (() => {
+                const aspect = imgBox.w > 0 && imgBox.h > 0 ? imgBox.w / imgBox.h : 1.5;
+                const sScale = computeStraightenScale(activeEdit.straighten, aspect);
+                const flipX = activeEdit.flipH ? -1 : 1;
+                const flipY = activeEdit.flipV ? -1 : 1;
+                const inGeometryEdit = editOpen && editTab === "geometry";
+                const hasCrop =
+                  activeEdit.cropX > 0.001 ||
+                  activeEdit.cropY > 0.001 ||
+                  activeEdit.cropW < 0.999 ||
+                  activeEdit.cropH < 0.999;
+                const clipInset =
+                  !inGeometryEdit && hasCrop
+                    ? `inset(${activeEdit.cropY * 100}% ${(1 - activeEdit.cropX - activeEdit.cropW) * 100}% ${(1 - activeEdit.cropY - activeEdit.cropH) * 100}% ${activeEdit.cropX * 100}%)`
+                    : undefined;
+                const colorFilterUrl = hasColorEdits(activeEdit)
+                  ? "url(#flimini-grade-main)"
+                  : undefined;
+
+                if (splitCompare === "side") {
+                  return (
+                    <div className="relative flex h-full w-full flex-col items-center justify-center gap-3">
+                      <div className="flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/90 p-1 text-[11px] shadow-lg backdrop-blur-md">
+                        <button
+                          type="button"
+                          onClick={() => setSplitCompare("curtain")}
+                          className="rounded-full px-2.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          拉帘分屏
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSplitCompare("side")}
+                          className="rounded-full bg-[#0A84FF] px-2.5 py-0.5 font-medium text-white"
+                        >
+                          左右双图
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSplitCompare("off")}
+                          className="rounded-full px-2 py-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          退出 Y
+                        </button>
+                      </div>
+                      <div className="grid h-full w-full flex-1 grid-cols-2 gap-3 overflow-hidden">
+                        <div className="relative flex items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 p-3">
+                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white/85 backdrop-blur-sm">
+                            原片 · BEFORE
+                          </span>
+                          <img
+                            src={activeSrc}
+                            alt=""
+                            draggable={false}
+                            style={{ transform: `rotate(${activePhoto.rotation}deg)` }}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
+                        <div className="relative flex items-center justify-center overflow-hidden rounded-xl border border-[#0A84FF]/35 bg-[var(--bg-surface)]/40 p-3">
+                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white backdrop-blur-sm">
+                            调整后 · AFTER
+                          </span>
+                          <img
+                            src={activeSrc}
+                            alt=""
+                            draggable={false}
+                            style={{
+                              transform: `rotate(${activePhoto.rotation + activeEdit.straighten}deg) scale(${sScale * flipX}, ${sScale * flipY})`,
+                              filter: colorFilterUrl,
+                            }}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="relative flex h-full w-full items-center justify-center">
+                    {splitCompare === "curtain" && (
+                      <div className="absolute top-1 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/90 p-1 text-[11px] shadow-lg backdrop-blur-md">
+                        <button
+                          type="button"
+                          onClick={() => setSplitCompare("curtain")}
+                          className="rounded-full bg-[#0A84FF] px-2.5 py-0.5 font-medium text-white"
+                        >
+                          拉帘分屏
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSplitCompare("side")}
+                          className="rounded-full px-2.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          左右双图
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSplitCompare("off")}
+                          className="rounded-full px-2 py-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          退出 Y
+                        </button>
+                      </div>
+                    )}
+                    <div
+                      ref={frameRef}
+                      onPointerDown={handleImagePointerDown}
+                      onPointerMove={(e) => {
+                        if (draggingSplitRef.current && frameRef.current) {
+                          const rect = frameRef.current.getBoundingClientRect();
+                          if (rect.width > 0) {
+                            const r = (e.clientX - rect.left) / rect.width;
+                            setSplitRatio(Math.min(0.95, Math.max(0.05, r)));
+                          }
+                          return;
+                        }
+                        handleImagePointerMove(e);
+                      }}
+                      onPointerUp={() => {
+                        draggingSplitRef.current = false;
+                      }}
+                      onPointerLeave={() => {
+                        draggingSplitRef.current = false;
+                        if (!mouseLoupeHeld) setLoupePos((p) => ({ ...p, visible: false }));
+                      }}
+                      style={{
+                        width: imgBox.w || undefined,
+                        height: imgBox.h || undefined,
+                        clipPath: showBefore || splitCompare === "curtain" ? undefined : clipInset,
+                        cursor:
+                          splitCompare === "curtain"
+                            ? "ew-resize"
+                            : inGeometryEdit
+                            ? "default"
+                            : loupeActive
+                            ? BLACK_ARROW_CURSOR
+                            : "default",
+                      }}
+                      className={`relative overflow-hidden rounded-sm shadow-2xl transition-[filter] duration-150 ${
+                        !inGeometryEdit && loupeActive ? "brightness-[0.55]" : ""
+                      }`}
+                    >
+                      <img
+                        src={activeSrc}
+                        alt={activePhoto.fileName}
+                        draggable={false}
+                        onLoad={(e) => {
+                          const img = e.currentTarget;
+                          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                            setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
+                          }
+                        }}
+                        style={{
+                          position: "absolute",
+                          left: "50%",
+                          top: "50%",
+                          width: imgBox.unrotW || "100%",
+                          height: imgBox.unrotH || "100%",
+                          maxWidth: "none",
+                          maxHeight: "none",
+                          transform: showBefore
+                            ? `translate(-50%, -50%) rotate(${activePhoto.rotation}deg)`
+                            : `translate(-50%, -50%) rotate(${activePhoto.rotation + activeEdit.straighten}deg) scale(${sScale * flipX}, ${sScale * flipY})`,
+                          filter: showBefore ? undefined : colorFilterUrl,
+                        }}
+                        className={`object-fill transition-opacity duration-150 ${
+                          activePhoto.pickStatus === "rejected" ? "opacity-45" : "opacity-100"
+                        }`}
+                      />
+                      {splitCompare === "curtain" && (
+                        <>
+                          <div
+                            style={{
+                              position: "absolute",
+                              inset: 0,
+                              clipPath: `inset(0 ${(1 - splitRatio) * 100}% 0 0)`,
+                            }}
+                            className="pointer-events-none"
+                          >
+                            <img
+                              src={activeSrc}
+                              alt=""
+                              draggable={false}
+                              style={{
+                                position: "absolute",
+                                left: "50%",
+                                top: "50%",
+                                width: imgBox.unrotW || "100%",
+                                height: imgBox.unrotH || "100%",
+                                maxWidth: "none",
+                                maxHeight: "none",
+                                transform: `translate(-50%, -50%) rotate(${activePhoto.rotation}deg)`,
+                              }}
+                              className="object-fill"
+                            />
+                          </div>
+                          <div
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              draggingSplitRef.current = true;
+                              (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                            }}
+                            onPointerUp={(e) => {
+                              e.stopPropagation();
+                              draggingSplitRef.current = false;
+                            }}
+                            style={{ left: `${splitRatio * 100}%` }}
+                            className="absolute top-0 bottom-0 z-20 w-5 -translate-x-1/2 cursor-ew-resize"
+                          >
+                            <div className="mx-auto h-full w-[1.5px] bg-white/90 shadow-[0_0_8px_rgba(0,0,0,0.85)]" />
+                            <div className="absolute top-1/2 left-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-black/70 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md">
+                              ↔
+                            </div>
+                          </div>
+                          <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white/85 backdrop-blur-sm">
+                            原片 · BEFORE
+                          </div>
+                          <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white backdrop-blur-sm">
+                            调整后 · AFTER
+                          </div>
+                        </>
+                      )}
+                      {showBefore && splitCompare === "off" && (
+                        <div className="pointer-events-none absolute top-3 left-3 rounded-md bg-black/75 px-2.5 py-1 font-mono text-[11px] font-medium tracking-wider text-white/90 backdrop-blur-md">
+                          原片 · BEFORE
+                        </div>
+                      )}
+                      {inGeometryEdit && splitCompare === "off" && imgBox.w > 0 && imgBox.h > 0 && (
+                        <CropOverlay
+                          edit={activeEdit}
+                          boxWidth={imgBox.w}
+                          boxHeight={imgBox.h}
+                          onChange={(next) => setDraftEdit(next)}
+                          onCommit={(next) => commitPhotoEdit(activePhoto, next)}
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="text-[13px] text-[#8E8E93]">正在高速解码原片预览...</div>
+            )}
+
+            {loupeActive && loupePos.visible && activeSrc && loupePos.imgW > 0 && (() => {
+              const boxSize = 256;
+              const isCircle = loupeShape === "circle";
+              const framePad = isCircle ? 17 : 15;
+              const totalSize = boxSize + framePad * 2;
+              const radius = totalSize / 2;
+              const half = boxSize / 2;
+              const isQuarterTurn = activePhoto.rotation % 180 !== 0;
+              const unrotW = isQuarterTurn ? loupePos.imgH : loupePos.imgW;
+              const unrotH = isQuarterTurn ? loupePos.imgW : loupePos.imgH;
+              const dx = loupePos.relX - loupePos.imgW / 2;
+              const dy = loupePos.relY - loupePos.imgH / 2;
+              const shiftX = -dx * loupeZoom;
+              const shiftY = -dy * loupeZoom;
+
+              const gap = isCircle ? 4 : 8;
+              const margin = 12;
+              const topSafe = 54;
+              const hyst = 16;
+              const vw = window.innerWidth;
+              const vh = window.innerHeight;
+              const diagReach = isCircle ? (radius + gap) * Math.SQRT1_2 + radius : gap + totalSize;
+
+              let flipX = loupeFlipRef.current.x;
+              if (!flipX) {
+                if (loupePos.clientX + diagReach + margin > vw && loupePos.clientX - diagReach >= margin) {
+                  flipX = true;
+                }
+              } else {
+                if (loupePos.clientX - diagReach < margin || loupePos.clientX + diagReach + margin + hyst < vw) {
+                  flipX = false;
+                }
+              }
+
+              let flipY = loupeFlipRef.current.y;
+              if (!flipY) {
+                if (loupePos.clientY + diagReach + margin > vh && loupePos.clientY - diagReach >= topSafe) {
+                  flipY = true;
+                }
+              } else {
+                if (loupePos.clientY - diagReach < topSafe || loupePos.clientY + diagReach + margin + hyst < vh) {
+                  flipY = false;
+                }
+              }
+              loupeFlipRef.current = { x: flipX, y: flipY };
+
+              const rawLeft = isCircle
+                ? loupePos.clientX + (flipX ? -1 : 1) * (radius + gap) * Math.SQRT1_2 - radius
+                : flipX
+                ? loupePos.clientX - gap - totalSize
+                : loupePos.clientX + gap;
+              const rawTop = isCircle
+                ? loupePos.clientY + (flipY ? -1 : 1) * (radius + gap) * Math.SQRT1_2 - radius
+                : flipY
+                ? loupePos.clientY - gap - totalSize
+                : loupePos.clientY + gap;
+              const left = Math.min(vw - totalSize - margin, Math.max(margin, rawLeft));
+              const top = Math.min(vh - totalSize - margin, Math.max(topSafe, rawTop));
+
+              const outerRadius = isCircle ? "rounded-full" : "rounded-[20px]";
+              const innerRadius = isCircle ? "rounded-full" : "rounded-[10px]";
+
+              return (
+                <div
+                  style={{
+                    left,
+                    top,
+                    width: totalSize,
+                    height: totalSize,
+                    padding: framePad,
+                    background: isCircle
+                      ? "linear-gradient(135deg, #36363d 0%, #19191e 48%, #28282f 100%)"
+                      : "linear-gradient(145deg, #2d2d33 0%, #17171b 52%, #222228 100%)",
+                    boxShadow:
+                      "0 26px 60px rgba(0,0,0,0.86), 0 0 0 1px rgba(255,255,255,0.18), inset 0 1.5px 2px rgba(255,255,255,0.2), inset 0 -1.5px 3px rgba(0,0,0,0.65)",
+                  }}
+                  className={`pointer-events-none fixed z-40 ${outerRadius}`}
+                >
+                  <div
+                    style={{
+                      width: boxSize,
+                      height: boxSize,
+                      boxShadow:
+                        "inset 0 0 0 1.5px rgba(8,8,10,0.98), inset 0 0 28px rgba(0,0,0,0.78)",
+                    }}
+                    className={`relative overflow-hidden bg-[#09090B] ${innerRadius}`}
+                  >
+                    {barrelMapUrl && (
+                      <svg className="pointer-events-none absolute h-0 w-0" aria-hidden="true">
+                        <defs>
+                          <filter
+                            id="flimini-loupe-distort"
+                            x="-5%"
+                            y="-5%"
+                            width="110%"
+                            height="110%"
+                            colorInterpolationFilters="sRGB"
+                          >
+                            <feImage
+                              href={barrelMapUrl}
+                              result="dispMap"
+                              x="0"
+                              y="0"
+                              width={boxSize}
+                              height={boxSize}
+                              preserveAspectRatio="none"
+                            />
+                            <feDisplacementMap
+                              in="SourceGraphic"
+                              in2="dispMap"
+                              scale="22"
+                              xChannelSelector="R"
+                              yChannelSelector="G"
+                            />
+                          </filter>
+                        </defs>
+                      </svg>
+                    )}
+
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        filter: barrelMapUrl ? "url(#flimini-loupe-distort)" : undefined,
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: "absolute",
+                          left: half,
+                          top: half,
+                          transform: `translate(${shiftX}px, ${shiftY}px)`,
+                        }}
+                      >
+                        <img
+                          src={activeSrc}
+                          alt=""
+                          draggable={false}
+                          style={{
+                            width: unrotW * loupeZoom,
+                            height: unrotH * loupeZoom,
+                            maxWidth: "none",
+                            maxHeight: "none",
+                            transform: `translate(-50%, -50%) rotate(${activePhoto.rotation}deg)`,
+                            filter: "brightness(1.15) contrast(1.06)",
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        boxShadow:
+                          "inset 0 0 28px 9px rgba(0,0,0,0.54), inset 2px 0 8px rgba(90,210,255,0.12), inset -2px 0 8px rgba(255,150,90,0.1)",
+                        backdropFilter: "blur(1.2px)",
+                        WebkitMaskImage: isCircle
+                          ? "radial-gradient(circle 50% at 50% 50%, transparent 66%, black 100%)"
+                          : "radial-gradient(ellipse 74% 74% at 50% 50%, transparent 64%, black 100%)",
+                        maskImage: isCircle
+                          ? "radial-gradient(circle 50% at 50% 50%, transparent 66%, black 100%)"
+                          : "radial-gradient(ellipse 74% 74% at 50% 50%, transparent 64%, black 100%)",
+                      }}
+                      className={`pointer-events-none absolute inset-0 ${innerRadius}`}
+                    />
+
+                    <div
+                      style={{
+                        background: isCircle
+                          ? "radial-gradient(circle 50% at 50% 50%, rgba(0,0,0,0) 56%, rgba(0,0,0,0.28) 82%, rgba(0,0,0,0.72) 100%)"
+                          : "radial-gradient(ellipse 74% 74% at 50% 50%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.28) 78%, rgba(0,0,0,0.74) 100%)",
+                      }}
+                      className={`pointer-events-none absolute inset-0 ${innerRadius}`}
+                    />
+
+                    <div
+                      style={{
+                        background:
+                          "linear-gradient(135deg, rgba(165,220,255,0.12) 0%, rgba(255,255,255,0) 30%, rgba(255,255,255,0) 74%, rgba(195,145,255,0.1) 100%)",
+                      }}
+                      className={`pointer-events-none absolute inset-0 ${innerRadius}`}
+                    />
+
+                    <div
+                      className={`pointer-events-none absolute ${
+                        isCircle ? "bottom-2.5 left-1/2 -translate-x-1/2" : "right-2 bottom-2"
+                      }`}
+                    >
+                      <span className="rounded-md bg-black/65 px-2 py-0.5 font-mono text-[9.5px] tracking-[0.1em] text-white/80 backdrop-blur-sm">
+                        {loupeZoom.toFixed(1)}×
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+          </div>
+        ) : null}
+      </main>
+
+      {!immersive && editOpen && activePhoto && (
+        <aside className="flex w-[288px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+          <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
+            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-white/[0.07] bg-[#0B0B0D] p-0.5 text-[11.5px]">
+              <button
+                onClick={() => setEditTab("color")}
+                className={`flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
+                  editTab === "color"
+                    ? "metal-bevel bg-white/[0.12] text-[#F5F5F7]"
+                    : "text-[#7A7A82] hover:text-[#DFDFE4]"
+                }`}
+              >
+                <SlidersHorizontal className="h-3 w-3" strokeWidth={1.6} />
+                调色
+              </button>
+              <button
+                onClick={() => setEditTab("geometry")}
+                className={`flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
+                  editTab === "geometry"
+                    ? "metal-bevel bg-white/[0.12] text-[#F5F5F7]"
+                    : "text-[#7A7A82] hover:text-[#DFDFE4]"
+                }`}
+              >
+                <Crop className="h-3 w-3" strokeWidth={1.6} />
+                裁剪
+              </button>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                title="撤销上一步 (Ctrl+Z)"
+                className="flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.07] bg-white/[0.04] text-[#DFDFE4] transition hover:bg-white/[0.08] disabled:opacity-25"
+              >
+                <Undo2 className="h-3 w-3" strokeWidth={1.6} />
+              </button>
+              <button
+                onClick={() => commitPhotoEdit(activePhoto, { ...DEFAULT_PHOTO_EDIT }, 0)}
+                disabled={!isPhotoEdited(activePhoto.rotation, activeEdit)}
+                className="rounded-md border border-white/[0.07] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[#E8A849] transition hover:bg-white/[0.08] disabled:opacity-30"
+              >
+                复原
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
+            {editTab === "color" ? (
+              <>
+                <HistogramChart photoId={activePhoto.id} edit={activeEdit} />
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={autoBusy}
+                    onClick={() => handleAutoEnhance(activePhoto)}
+                    className="metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1C1C21] text-[11.5px] font-medium text-[#ECECEF] transition hover:bg-[#25252B] hover:text-white disabled:opacity-45"
+                  >
+                    <ApertureAutoIcon className="h-3.5 w-3.5 text-[#E8A849]" />
+                    {autoBusy ? "分析中..." : "一键美化"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      commitPhotoEdit(activePhoto, {
+                        ...activeEdit,
+                        invert: !activeEdit.invert,
+                      })
+                    }
+                    title="黑白负片一键反相转正，或创意负片反相（支持导出）"
+                    className={`metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border text-[11.5px] font-medium transition ${
+                      activeEdit.invert
+                        ? "border-[#0A84FF]/70 bg-[#0A84FF]/20 text-[#64B5FF]"
+                        : "border-white/[0.1] bg-[#1C1C21] text-[#ECECEF] hover:bg-[#25252B] hover:text-white"
+                    }`}
+                  >
+                    <Contrast className="h-3.5 w-3.5" />
+                    {activeEdit.invert ? "已反相" : "底片反相"}
+                  </button>
+                </div>
+
+                {syncNotice && (
+                  <div className="rounded-lg border border-[#34C759]/25 bg-[#34C759]/10 px-3 py-1.5 text-[11px] text-[#34C759]">
+                    {syncNotice}
+                  </div>
+                )}
+
+                <div className="space-y-3 border-t border-white/[0.06] pt-3.5">
+                  <div className="text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+                    白平衡
+                  </div>
+                  <ProSlider
+                    label="色温"
+                    value={activeEdit.temperature}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    trackGradient="linear-gradient(90deg, rgba(59,130,246,0.75) 0%, rgba(45,45,52,0.9) 50%, rgba(245,158,11,0.8) 100%)"
+                    onChange={(v) => setDraftEdit({ ...activeEdit, temperature: v })}
+                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, temperature: v })}
+                  />
+                  <ProSlider
+                    label="色调"
+                    value={activeEdit.tint}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    trackGradient="linear-gradient(90deg, rgba(34,197,94,0.7) 0%, rgba(45,45,52,0.9) 50%, rgba(236,72,153,0.75) 100%)"
+                    onChange={(v) => setDraftEdit({ ...activeEdit, tint: v })}
+                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, tint: v })}
+                  />
+                </div>
+
+                <div className="space-y-3 border-t border-white/[0.06] pt-3.5">
+                  <div className="text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+                    光影与色彩
+                  </div>
+                  <ProSlider
+                    label="曝光"
+                    value={activeEdit.exposure}
+                    min={-2}
+                    max={2}
+                    step={0.05}
+                    formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`}
+                    onChange={(v) => setDraftEdit({ ...activeEdit, exposure: v })}
+                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, exposure: v })}
+                  />
+                  <ProSlider
+                    label="高光"
+                    value={activeEdit.highlights}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    onChange={(v) => setDraftEdit({ ...activeEdit, highlights: v })}
+                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, highlights: v })}
+                  />
+                  <ProSlider
+                    label="阴影"
+                    value={activeEdit.shadows}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    onChange={(v) => setDraftEdit({ ...activeEdit, shadows: v })}
+                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, shadows: v })}
+                  />
+                  <ProSlider
+                    label="对比度"
+                    value={activeEdit.contrast}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    onChange={(v) => setDraftEdit({ ...activeEdit, contrast: v })}
+                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, contrast: v })}
+                  />
+                  <ProSlider
+                    label="自然饱和度"
+                    value={activeEdit.vibrance}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    onChange={(v) => setDraftEdit({ ...activeEdit, vibrance: v })}
+                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, vibrance: v })}
+                  />
+                </div>
+
+                {!collection && (
+                  <div className="space-y-2 border-t border-white/[0.06] pt-3.5">
+                    <div className="text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+                      同卷同步（含反相，保留各自裁剪）
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={counts.picked === 0}
+                        onClick={() => handleSyncColorToRoll("picked")}
+                        className="metal-bevel rounded-lg border border-white/[0.08] bg-[#1C1C21] py-1.5 text-[11.5px] font-medium text-[#DFDFE4] transition hover:bg-[#25252B] disabled:opacity-30"
+                      >
+                        保留片 ({counts.picked})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSyncColorToRoll("all")}
+                        className="metal-bevel rounded-lg border border-white/[0.08] bg-[#1C1C21] py-1.5 text-[11.5px] font-medium text-[#DFDFE4] transition hover:bg-[#25252B]"
+                      >
+                        整卷 ({counts.all})
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+            {!collection && (
+              <button
+                type="button"
+                disabled={orientBusy || photos.length === 0}
+                onClick={handleAutoOrientRoll}
+                className="metal-bevel flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1C1C21] text-[11.5px] font-medium text-[#ECECEF] transition hover:bg-[#25252B] disabled:opacity-45"
+              >
+                <Compass className={`h-3.5 w-3.5 text-[#E8A849] ${orientBusy ? "animate-spin" : ""}`} />
+                {orientProgress
+                  ? `离线智能扶正中 ${orientProgress.done}/${orientProgress.total}`
+                  : orientBusy
+                  ? "加载模型中..."
+                  : "一键离线智能扶正整卷"}
+              </button>
+            )}
+            <div>
+              <div className="mb-2 text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+                旋转与翻转
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                <button
+                  onClick={() =>
+                    commitPhotoEdit(activePhoto, activeEdit, activePhoto.rotation - 90)
+                  }
+                  title="左转 90° (L)"
+                  className="metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#1C1C21] py-2 text-[11px] text-[#DFDFE4] transition hover:bg-[#25252B]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  左转
+                </button>
+                <button
+                  onClick={() =>
+                    commitPhotoEdit(activePhoto, activeEdit, activePhoto.rotation + 90)
+                  }
+                  title="右转 90° (R)"
+                  className="metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#1C1C21] py-2 text-[11px] text-[#DFDFE4] transition hover:bg-[#25252B]"
+                >
+                  <RotateCw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  右转
+                </button>
+                <button
+                  onClick={() =>
+                    commitPhotoEdit(activePhoto, { ...activeEdit, flipH: !activeEdit.flipH })
+                  }
+                  title="水平翻转"
+                  className={`metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition ${
+                    activeEdit.flipH
+                      ? "border-white/[0.28] bg-white/[0.14] text-white"
+                      : "border-white/[0.08] bg-[#1C1C21] text-[#DFDFE4] hover:bg-[#25252B]"
+                  }`}
+                >
+                  <FlipHorizontal2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  水平
+                </button>
+                <button
+                  onClick={() =>
+                    commitPhotoEdit(activePhoto, { ...activeEdit, flipV: !activeEdit.flipV })
+                  }
+                  title="垂直翻转"
+                  className={`metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition ${
+                    activeEdit.flipV
+                      ? "border-white/[0.28] bg-white/[0.14] text-white"
+                      : "border-white/[0.08] bg-[#1C1C21] text-[#DFDFE4] hover:bg-[#25252B]"
+                  }`}
+                >
+                  <FlipVertical2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  垂直
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-white/[0.06] pt-4">
+              <ProSlider
+                label="拉直角度"
+                value={activeEdit.straighten}
+                min={-45}
+                max={45}
+                step={0.5}
+                formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}°`}
+                onChange={(v) => setDraftEdit({ ...activeEdit, straighten: v })}
+                onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, straighten: v })}
+              />
+            </div>
+
+            <div className="border-t border-white/[0.06] pt-4">
+              <div className="mb-2 text-[10.5px] font-medium tracking-[0.08em] text-[#5C5C64] uppercase">
+                裁剪比例
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {ASPECT_RATIO_PRESETS.map((preset) => {
+                  const active = activeEdit.aspectRatio === preset.key;
+                  return (
+                    <button
+                      key={preset.key}
+                      onClick={() => applyAspectPreset(activePhoto, preset.key)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-left text-[12px] font-medium transition ${
+                        active
+                          ? "metal-bevel border-white/[0.26] bg-white/[0.13] text-white"
+                          : "border-white/[0.07] bg-[#1C1C21]/70 text-[#9A9AA2] hover:bg-[#25252B] hover:text-[#ECECEF]"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-[11px] leading-relaxed text-[#5C5C64]">
+                拖动照片上的白框四角或内部即可重新构图；双击任意滑块名称或数值可单项归零。
+              </p>
+            </div>
+              </>
+            )}
+          </div>
+
+          <div className="border-t border-white/[0.06] p-3">
+            <button
+              onClick={() => setEditOpen(false)}
+              className="metal-bevel h-8 w-full rounded-lg border border-white/[0.1] bg-[#1C1C21] text-[12px] font-medium text-[#ECECEF] transition hover:bg-[#25252B]"
+            >
+              完成编辑 (E)
+            </button>
+          </div>
+        </aside>
+      )}
+      </div>
+
+      {!immersive && activePhoto && (
+        <div
+          className={`flex h-9 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-4 text-[11.5px] transition-opacity duration-300 ${
+            lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
+          }`}
+        >
+          <div className="flex max-w-[180px] min-w-0 items-center gap-1.5 text-[var(--text-muted)] xl:max-w-[260px]">
+            <span className="truncate font-mono text-[var(--text-secondary)]">
+              {activePhoto.fileName}
+            </span>
+            <span className="hidden xl:inline">·</span>
+            <span className="hidden xl:inline">{activePhoto.fileExt}</span>
+            <span className="hidden xl:inline">·</span>
+            <span className="hidden tabular-nums xl:inline">{formatBytes(activePhoto.fileSize)}</span>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => applyPhotoPatch(activePhoto, { pickStatus: "picked" })}
+              className={`flex h-6 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition ${
+                activePhoto.pickStatus === "picked"
+                  ? "bg-[#34C759]/20 text-[#22A346]"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <FlagPickIcon
+                className="h-3.5 w-3.5"
+                filled={activePhoto.pickStatus === "picked"}
+              />
+              保留
+              <span className="font-mono text-[10px] opacity-60">P</span>
+            </button>
+            <button
+              onClick={() => applyPhotoPatch(activePhoto, { pickStatus: "rejected" })}
+              className={`flex h-6 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition ${
+                activePhoto.pickStatus === "rejected"
+                  ? "bg-[#E5484D]/20 text-[#E5484D]"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <FlagRejectIcon
+                className="h-3.5 w-3.5"
+                filled={activePhoto.pickStatus === "rejected"}
+              />
+              废片
+              <span className="font-mono text-[10px] opacity-60">X</span>
+            </button>
+
+            <div className="mx-1.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  onClick={() =>
+                    applyPhotoPatch(activePhoto, {
+                      rating: activePhoto.rating === star ? 0 : star,
+                    })
+                  }
+                  className="p-0.5 transition hover:scale-110"
+                >
+                  <Star
+                    strokeWidth={1.5}
+                    className={`h-3.5 w-3.5 ${
+                      star <= activePhoto.rating
+                        ? "fill-[#E8A849] text-[#E8A849]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+
+            <div className="mx-1.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+
+            <button
+              onClick={() => applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation - 90 })}
+              title="逆时针旋转 90° (L)"
+              className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+            <button
+              onClick={() => applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation + 90 })}
+              title="顺时针旋转 90° (R)"
+              className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+            >
+              <RotateCw className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+
+            <div className="mx-1.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+
+            <button
+              type="button"
+              title={
+                selectedIds.size > 0
+                  ? `将已勾选的 ${selectedIds.size} 张照片放入清单`
+                  : "将当前照片放入清单（支持复制/移动到清单）"
+              }
+              onClick={() => {
+                const ids =
+                  selectedIds.size > 0 ? Array.from(selectedIds) : [activePhoto.id];
+                setCollectionPickerIds(ids);
+              }}
+              className="flex h-6 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
+            >
+              <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span className="hidden lg:inline">放入清单</span>
+            </button>
+
+            {collection && (
+              <button
+                type="button"
+                title="从当前清单移出（原胶卷照片不受影响）"
+                onClick={async () => {
+                  const ids =
+                    selectedIds.size > 0 ? Array.from(selectedIds) : [activePhoto.id];
+                  await invoke("remove_photos_from_collection", {
+                    collectionId: collection.id,
+                    photoIds: ids,
+                  });
+                  setSelectedIds(new Set());
+                  await loadPhotos(false);
+                  onRollUpdated();
+                  setOrientBanner({ message: `已从「${collection.name}」移出 ${ids.length} 张` });
+                }}
+                className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[#FF453A]"
+              >
+                <FolderMinus className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
+            )}
+
+            <button
+              type="button"
+              title={
+                autoAdvance
+                  ? "自动前进已开启：打保留/废片/星级后自动跳到下一张"
+                  : "开启自动前进：打保留/废片/星级后自动跳到下一张"
+              }
+              onClick={() => {
+                setAutoAdvance((prev) => {
+                  const next = !prev;
+                  try {
+                    localStorage.setItem("flimini.autoAdvance", next ? "1" : "0");
+                  } catch {}
+                  return next;
+                });
+              }}
+              className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
+                autoAdvance
+                  ? "bg-[#0A84FF]/18 text-[#64B5FF]"
+                  : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <FastForward className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+            {gridMode ? (
+              <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline">
+                双击任意帧进入单图 · G 退出印样
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  title="同图前后对比：拉帘分屏 / 左右双图（快捷键 Y）"
+                  onClick={() => {
+                    setCompareMode(false);
+                    setSplitCompare((prev) => (prev === "off" ? "curtain" : "off"));
+                  }}
+                  className={`flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${
+                    splitCompare !== "off"
+                      ? "border-[#0A84FF]/60 bg-[#0A84FF]/18 text-[#64B5FF]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <SplitSquareHorizontal className="h-3 w-3" />
+                  <span className="hidden xl:inline">同图对比 Y</span>
+                </button>
+                {splitCompare === "off" && isPhotoEdited(activePhoto.rotation, activeEdit) && (
+                  <button
+                    type="button"
+                    title="按住对比未编辑原片（快捷键 \）"
+                    onPointerDown={() => setShowBefore(true)}
+                    onPointerUp={() => setShowBefore(false)}
+                    onPointerLeave={() => setShowBefore(false)}
+                    className={`flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${
+                      showBefore
+                        ? "border-[#E8A849]/60 bg-[#E8A849]/15 text-[#E8A849]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Eye className="h-3 w-3" />
+                    <span className="hidden xl:inline">原片 \</span>
+                  </button>
+                )}
+                <div className="flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+                  <button
+                    type="button"
+                    title="方形观片镜"
+                    onClick={() => {
+                      setLoupeShape("square");
+                      try {
+                        localStorage.setItem("flimini.loupeShape", "square");
+                      } catch {}
+                    }}
+                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] transition ${
+                      loupeShape === "square"
+                        ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span className="h-2.5 w-2.5 rounded-[2px] border border-current" />
+                    方镜
+                  </button>
+                  <button
+                    type="button"
+                    title="圆形光学观片镜"
+                    onClick={() => {
+                      setLoupeShape("circle");
+                      try {
+                        localStorage.setItem("flimini.loupeShape", "circle");
+                      } catch {}
+                    }}
+                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] transition ${
+                      loupeShape === "circle"
+                        ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span className="h-2.5 w-2.5 rounded-full border border-current" />
+                    圆镜
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!immersive && !gridMode && bottomPanelOpen && (
+        <div
+          className={`transition-opacity duration-300 ${
+            lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
+          }`}
+        >
+          <Filmstrip
+            photos={filteredPhotos}
+            activeId={activePhoto?.id ?? null}
+            activeIndex={activeIndex}
+            selectedIds={selectedIds}
+            compareMode={compareMode}
+            compareIds={compareIds}
+            onSelect={handleFilmstripSelect}
+            onToggleCheck={handleFilmstripToggleCheck}
+          />
+        </div>
+      )}
+
+      {!immersive && (
+        <footer
+          className={`flex h-6 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 text-[10.5px] text-[var(--text-muted)] select-none transition-opacity duration-300 ${
+            lightsOut ? "opacity-15 hover:opacity-100" : "opacity-100"
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="truncate font-medium text-[var(--text-secondary)]">
+              {roll.title}
+            </span>
+            {roll.filmStock && <span className="hidden truncate sm:inline">{roll.filmStock}</span>}
+            {cacheProgress && (
+              <span className="tabular-nums text-[#E8A849]">
+                预热 {cacheProgress.done}/{cacheProgress.total}
+              </span>
+            )}
+            {orientProgress && (
+              <span className="tabular-nums text-[#E8A849]">
+                扶正 {orientProgress.done}/{orientProgress.total}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            {activePhoto && (
+              <span className="hidden items-center gap-1.5 font-mono md:flex">
+                <span className="max-w-[180px] truncate text-[var(--text-secondary)]">
+                  {activePhoto.fileName}
+                </span>
+                <span>·</span>
+                <span>{activePhoto.fileExt}</span>
+                <span>·</span>
+                <span className="tabular-nums">{formatBytes(activePhoto.fileSize)}</span>
+              </span>
+            )}
+            <span className="font-mono tabular-nums">观片镜 {loupeZoom.toFixed(1)}×</span>
+            {onOpenPalette && (
+              <button
+                type="button"
+                onClick={onOpenPalette}
+                className="flex items-center gap-1 rounded px-1.5 py-0.2 transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              >
+                <Command className="h-2.5 w-2.5" />
+                <span>命令</span>
+                <kbd className="font-mono text-[9.5px] opacity-75">Ctrl+K</kbd>
+              </button>
+            )}
+          </div>
+        </footer>
+      )}
+
+      {orientBanner && (
+        <div className="fixed bottom-[164px] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/95 px-4 py-2 text-[12px] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl">
+          <span>{orientBanner.message}</span>
+          {orientBanner.undoItems && orientBanner.undoItems.length > 0 && (
+            <button
+              type="button"
+              onClick={handleUndoAutoOrient}
+              className="rounded-full bg-[#E8A849]/20 px-2.5 py-0.5 text-[11.5px] font-medium text-[#E8A849] transition hover:bg-[#E8A849]/30"
+            >
+              一键撤销
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setOrientBanner(null)}
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {collectionPickerIds && (
+        <CollectionPickerModal
+          photoIds={collectionPickerIds}
+          sourceCollectionId={collection?.id ?? null}
+          onClose={() => setCollectionPickerIds(null)}
+          onCompleted={async (targetName, mode, count) => {
+            if (collection && mode === "move") {
+              setSelectedIds(new Set());
+              await loadPhotos(false);
+            }
+            onRollUpdated();
+            setOrientBanner({
+              message:
+                mode === "move"
+                  ? `已将 ${count} 张照片移动到清单「${targetName}」`
+                  : `已将 ${count} 张照片放入清单「${targetName}」`,
+            });
+          }}
+        />
+      )}
+
+      {slideshowOpen && filteredPhotos.length > 0 && (
+        <SlideshowOverlay
+          photos={filteredPhotos}
+          initialIndex={Math.max(0, activeIndex)}
+          title={roll.title}
+          onClose={() => setSlideshowOpen(false)}
+          onPhotoResolved={(photoId, previewPath) => {
+            setPhotos((prev) =>
+              prev.map((item) => (item.id === photoId ? { ...item, previewPath } : item))
+            );
+          }}
+        />
+      )}
+
+      {showContactExport && (
+        <ContactSheetExportModal
+          roll={roll}
+          photos={selectedIds.size > 0 ? photos.filter((p) => selectedIds.has(p.id)) : filteredPhotos}
+          libraryRoot={libraryRoot}
+          onClose={() => setShowContactExport(false)}
+        />
+      )}
+
+      {showPaperLayout && (
+        <PaperLayoutModal
+          roll={roll}
+          photos={selectedIds.size > 0 ? photos.filter((p) => selectedIds.has(p.id)) : filteredPhotos}
+          libraryRoot={libraryRoot}
+          onClose={() => setShowPaperLayout(false)}
+        />
+      )}
+
+      {showEditRoll && !collection && (
+        <EditRollModal
+          roll={roll}
+          history={
+            history ?? {
+              filmStocks: roll.filmStock ? [roll.filmStock] : [],
+              cameras: roll.camera ? [roll.camera] : [],
+              lenses: roll.lens ? [roll.lens] : [],
+              labs: roll.labName ? [roll.labName] : [],
+            }
+          }
+          onClose={() => setShowEditRoll(false)}
+          onSaved={() => {
+            onRollUpdated();
+            setOrientBanner({ message: "胶卷档案信息已更新" });
+          }}
+        />
+      )}
+
+      {showExport && (
+        <ExportModal
+          roll={roll}
+          allPhotos={photos}
+          filteredPhotos={filteredPhotos}
+          selectedPhotos={photos.filter((p) => selectedIds.has(p.id))}
+          libraryRoot={libraryRoot}
+          onClose={() => setShowExport(false)}
+        />
+      )}
+
+      {showShortcuts && (
+        <div
+          onClick={() => setShowShortcuts(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl border border-white/[0.12] bg-[#1E1E22]/95 p-6 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-[15px] font-semibold">极速选片快捷键</h3>
+              <button
+                onClick={() => setShowShortcuts(false)}
+                className="rounded-full p-1 text-[#8E8E93] hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {SHORTCUT_GROUPS.map((group) => (
+                <div key={group.title} className="space-y-1.5">
+                  <div className="text-[11px] font-semibold tracking-wider text-[#636366] uppercase">
+                    {group.title}
+                  </div>
+                  {group.items.map((s) => (
+                    <div
+                      key={s.key}
+                      className="flex items-center justify-between gap-2 border-b border-white/[0.05] pb-1.5 text-[12px] last:border-0"
+                    >
+                      <span className="text-[#A1A1A6]">{s.desc}</span>
+                      <kbd className="shrink-0 rounded-md border border-white/[0.12] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-[#F5F5F7]">
+                        {s.key}
+                      </kbd>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

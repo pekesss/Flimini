@@ -1,0 +1,32 @@
+# === 本地胶片测试样张（保护隐私，严禁提交真实照片原片） ===
+samples/*
+!samples/README.md
+
+# === 本地 AI 模型权重（大文件不入 Git） ===
+ai/models/*.onnx
+
+# === 本地缓存、临时文件与本地数据库 ===
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+.cache/
+tmp/
+
+# === 密钥与环境配置 ===
+.env
+.env.*
+!.env.example
+
+# === 操作系统杂项 ===
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# === 未来前端 / 桌面端构建产物 ===
+node_modules/
+dist/
+build/
+target/
+*.log

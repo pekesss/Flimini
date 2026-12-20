@@ -47,7 +47,7 @@ const ContactCard = React.memo(function ContactCard({
     >
       <div className="mb-1.5 flex items-center justify-between px-1">
         <div className="flex items-center gap-1.5">
-          <span className="font-mono tabular-nums text-[10px] tracking-[0.12em] text-[#E8A849]/90">
+          <span className="font-mono tabular-nums text-[11px] tracking-[0.12em] text-[#E8A849]/90">
             {String(photo.frameIndex).padStart(2, "0")}
           </span>
           {edited && (
@@ -61,7 +61,7 @@ const ContactCard = React.memo(function ContactCard({
         </div>
         <div className="flex items-center gap-1.5">
           {photo.rating > 0 && (
-            <span className="font-mono tabular-nums text-[9.5px] text-[#E8A849]">
+            <span className="font-mono tabular-nums text-[11px] text-[#E8A849]">
               ★{photo.rating}
             </span>
           )}
@@ -106,7 +106,7 @@ const ContactCard = React.memo(function ContactCard({
         </button>
 
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 pt-5 pb-1.5 opacity-0 transition-opacity group-hover:opacity-100">
-          <span className="truncate font-mono text-[9.5px] text-white/75">{photo.fileName}</span>
+          <span className="truncate font-mono text-[11px] text-white/75">{photo.fileName}</span>
           <div className="pointer-events-auto flex items-center gap-1">
             <button
               type="button"
@@ -207,7 +207,7 @@ export default function ContactSheet({
             <Download className="h-3 w-3" />
             导出整卷印样大图
           </button>
-          <div className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[10.5px]">
+          <div className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px]">
           {(
             [
               { key: "compact", label: "紧凑" },

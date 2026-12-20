@@ -77,17 +77,17 @@ export default function LibrarySetupModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md">
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/[0.1] bg-[#1E1E22] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
+      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] max-h-[calc(100vh-32px)] overflow-y-auto shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0A84FF]/15 text-[#0A84FF]">
               <HardDrive className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-[15px] font-semibold text-[#F5F5F7]">
+              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
                 {isFirstRun ? "选一个地方安放你的胶片底片" : "胶片总库与存储设置"}
               </h2>
-              <p className="text-[12px] text-[#8E8E93]">
+              <p className="text-[12px] text-[var(--text-muted)]">
                 独立于软件安装目录，升级重装绝不丢片
               </p>
             </div>
@@ -95,7 +95,7 @@ export default function LibrarySetupModal({
           {!isFirstRun && (
             <button
               onClick={onClose}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-[#F5F5F7]"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -105,13 +105,13 @@ export default function LibrarySetupModal({
         <div className="space-y-4 px-6 py-5">
           {!discovered ? (
             <>
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] p-4">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[12px] font-medium text-[#A1A1A6]">胶片总库路径</span>
+                  <span className="text-[12px] font-medium text-[var(--text-secondary)]">胶片总库路径</span>
                   <button
                     type="button"
                     onClick={handleChooseDir}
-                    className="flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1 text-[12px] text-[#F5F5F7] transition hover:bg-white/[0.14]"
+                    className="flex items-center gap-1 rounded-full bg-[var(--active-bg)] px-3 py-1 text-[12px] text-[var(--text-primary)] transition hover:bg-white/[0.14]"
                   >
                     <FolderCog className="h-3.5 w-3.5" />
                     更改 / 选择已有文件夹
@@ -121,9 +121,9 @@ export default function LibrarySetupModal({
                   type="text"
                   value={selectedPath}
                   onChange={(e) => setSelectedPath(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-white/[0.1] bg-[#141416] px-3 text-[13px] text-[#F5F5F7] outline-none focus:border-[#0A84FF]"
+                  className="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-[13px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                 />
-                <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-[#8E8E93]">
+                <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#30D158]" />
                   若选择你早已建好的胶卷总文件夹，Flimini 会自动识别里面的子卷。
                 </p>
@@ -136,7 +136,7 @@ export default function LibrarySetupModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="h-9 rounded-full border border-white/[0.1] px-4 text-[13px] text-[#A1A1A6] hover:bg-white/[0.06]"
+                    className="h-9 rounded-full border border-[var(--border-subtle)] px-4 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--hover-bg)]"
                   >
                     取消
                   </button>
@@ -158,7 +158,7 @@ export default function LibrarySetupModal({
                   <CheckCircle2 className="h-4 w-4" />
                   胶片总库已就绪，并自动发现了 {discovered.length} 卷既有照片
                 </div>
-                <p className="mt-1 text-[12px] text-[#A1A1A6]">
+                <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
                   这些文件夹已在总库内，原地只读纳管即可，不重复占用空间：
                 </p>
               </div>
@@ -167,13 +167,13 @@ export default function LibrarySetupModal({
                 {discovered.map((f) => (
                   <div
                     key={f.folderPath}
-                    className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-[12.5px]"
+                    className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3.5 py-2.5 text-[12.5px]"
                   >
                     <div className="flex items-center gap-2 truncate">
                       <FolderCheck className="h-4 w-4 shrink-0 text-[#0A84FF]" />
-                      <span className="truncate font-medium text-[#F5F5F7]">{f.folderName}</span>
+                      <span className="truncate font-medium text-[var(--text-primary)]">{f.folderName}</span>
                     </div>
-                    <span className="shrink-0 tabular-nums text-[11.5px] text-[#8E8E93]">
+                    <span className="shrink-0 tabular-nums text-[11.5px] text-[var(--text-muted)]">
                       {f.photoCount} 张 · {formatBytes(f.totalBytes)}
                     </span>
                   </div>
@@ -186,7 +186,7 @@ export default function LibrarySetupModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-9 rounded-full border border-white/[0.1] px-4 text-[13px] text-[#A1A1A6] hover:bg-white/[0.06]"
+                  className="h-9 rounded-full border border-[var(--border-subtle)] px-4 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--hover-bg)]"
                 >
                   暂不导入
                 </button>

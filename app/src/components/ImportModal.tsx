@@ -122,30 +122,30 @@ export default function ImportModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-xl overflow-visible rounded-2xl border border-white/[0.1] bg-[#1E1E22] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
+      <div className="w-full max-w-xl overflow-visible rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] max-h-[calc(100vh-32px)] overflow-y-auto shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <FolderOpen className="h-4 w-4 text-[#0A84FF]" />
-            <h2 className="text-[15px] font-semibold text-[#F5F5F7]">
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
               {isBatch ? `批量导入 ${folders.length} 卷胶片` : "导入回片文件夹"}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-[#F5F5F7]"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleConfirm} className="space-y-4 px-6 py-5">
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-4 py-3">
             {isBatch ? (
               <div className="max-h-28 space-y-1.5 overflow-y-auto pr-1">
                 {folders.map((f) => (
                   <div key={f.folderPath} className="flex items-center justify-between text-[12px]">
-                    <span className="truncate font-medium text-[#F5F5F7]">{f.folderName}</span>
-                    <span className="shrink-0 tabular-nums text-[#8E8E93]">
+                    <span className="truncate font-medium text-[var(--text-primary)]">{f.folderName}</span>
+                    <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
                       {f.photoCount} 张 · {f.formats.join("/")} · {formatBytes(f.totalBytes)}
                     </span>
                   </div>
@@ -153,25 +153,25 @@ export default function ImportModal({
               </div>
             ) : (
               <>
-                <div className="truncate text-[13px] font-medium text-[#F5F5F7]">
+                <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                   {single.folderName}
                 </div>
-                <div className="mt-0.5 truncate text-[11px] text-[#636366]">{single.folderPath}</div>
+                <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">{single.folderPath}</div>
               </>
             )}
             <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px]">
               <span className="tabular-nums rounded-full bg-[#0A84FF]/15 px-2.5 py-0.5 font-medium text-[#0A84FF]">
                 共 {folders.length} 卷 · {totalPhotos} 张照片
               </span>
-              <span className="tabular-nums text-[#8E8E93]">{formatBytes(totalBytes)}</span>
+              <span className="tabular-nums text-[var(--text-muted)]">{formatBytes(totalBytes)}</span>
             </div>
           </div>
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[12px] font-medium text-[#A1A1A6]">底片归档方式</span>
+              <span className="text-[12px] font-medium text-[var(--text-secondary)]">底片归档方式</span>
               {libraryRoot && (
-                <span className="max-w-[260px] truncate text-[11px] text-[#636366]">
+                <span className="max-w-[260px] truncate text-[11px] text-[var(--text-muted)]">
                   总库：{libraryRoot}
                 </span>
               )}
@@ -184,14 +184,14 @@ export default function ImportModal({
                 className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition disabled:opacity-40 ${
                   transferMode === "move"
                     ? "border-[#0A84FF] bg-[#0A84FF]/12"
-                    : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] hover:bg-white/[0.05]"
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#F5F5F7]">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                   <ArrowRightLeft className="h-3.5 w-3.5 text-[#0A84FF]" />
                   安全转移
                 </div>
-                <span className="mt-1 text-[10.5px] leading-snug text-[#8E8E93]">
+                <span className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
                   拷贝校验后清理旧目录
                 </span>
               </button>
@@ -203,14 +203,14 @@ export default function ImportModal({
                 className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition disabled:opacity-40 ${
                   transferMode === "copy"
                     ? "border-[#0A84FF] bg-[#0A84FF]/12"
-                    : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] hover:bg-white/[0.05]"
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#F5F5F7]">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                   <Copy className="h-3.5 w-3.5 text-[#30D158]" />
                   复制到库
                 </div>
-                <span className="mt-1 text-[10.5px] leading-snug text-[#8E8E93]">
+                <span className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
                   归档进总库并保留原件
                 </span>
               </button>
@@ -221,14 +221,14 @@ export default function ImportModal({
                 className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
                   transferMode === "reference"
                     ? "border-[#0A84FF] bg-[#0A84FF]/12"
-                    : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] hover:bg-white/[0.05]"
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#F5F5F7]">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[#FF9F0A]" />
                   原地只读
                 </div>
-                <span className="mt-1 text-[10.5px] leading-snug text-[#8E8E93]">
+                <span className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
                   不搬动文件、零额外空间
                 </span>
               </button>
@@ -236,14 +236,14 @@ export default function ImportModal({
           </div>
 
           {!isBatch && pendingRolls.length > 0 && (
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-white/[0.04] p-1">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[var(--hover-bg)] p-1">
               <button
                 type="button"
                 onClick={() => setMode("bind")}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12px] font-medium transition ${
                   mode === "bind"
-                    ? "bg-[#2C2C30] text-[#F5F5F7] shadow-sm"
-                    : "text-[#8E8E93] hover:text-[#F5F5F7]"
+                    ? "bg-[#2C2C30] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Link2 className="h-3.5 w-3.5" />
@@ -254,8 +254,8 @@ export default function ImportModal({
                 onClick={() => setMode("new")}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12px] font-medium transition ${
                   mode === "new"
-                    ? "bg-[#2C2C30] text-[#F5F5F7] shadow-sm"
-                    : "text-[#8E8E93] hover:text-[#F5F5F7]"
+                    ? "bg-[#2C2C30] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <PlusCircle className="h-3.5 w-3.5" />
@@ -276,12 +276,12 @@ export default function ImportModal({
                     className={`flex w-full items-start justify-between rounded-xl border p-3 text-left transition ${
                       active
                         ? "border-[#0A84FF] bg-[#0A84FF]/10"
-                        : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] hover:bg-white/[0.05]"
                     }`}
                   >
                     <div>
-                      <div className="text-[13px] font-medium text-[#F5F5F7]">{roll.title}</div>
-                      <div className="mt-0.5 text-[12px] text-[#8E8E93]">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)]">{roll.title}</div>
+                      <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
                         {[roll.filmStock, roll.camera, roll.labName].filter(Boolean).join(" · ") ||
                           "无附加信息"}
                       </div>
@@ -297,18 +297,18 @@ export default function ImportModal({
             <div className="space-y-3">
               {!isBatch && (
                 <div>
-                  <label className="mb-1 block text-[12px] text-[#A1A1A6]">胶卷标题</label>
+                  <label className="mb-1 block text-[12px] text-[var(--text-secondary)]">胶卷标题</label>
                   <input
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    className="h-9 w-full rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 text-[13px] text-[#F5F5F7] outline-none focus:border-[#0A84FF]"
+                    className="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-white/[0.05] px-3 text-[13px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                   />
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[12px] text-[#A1A1A6]">
+                  <label className="mb-1 block text-[12px] text-[var(--text-secondary)]">
                     {isBatch ? "统一胶卷型号（选填）" : "胶卷型号"}
                   </label>
                   <ComboInput
@@ -320,7 +320,7 @@ export default function ImportModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[12px] text-[#A1A1A6]">冲扫店铺</label>
+                  <label className="mb-1 block text-[12px] text-[var(--text-secondary)]">冲扫店铺</label>
                   <ComboInput
                     value={labName}
                     onChange={setLabName}
@@ -331,7 +331,7 @@ export default function ImportModal({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[12px] text-[#A1A1A6]">相机机身</label>
+                  <label className="mb-1 block text-[12px] text-[var(--text-secondary)]">相机机身</label>
                   <ComboInput
                     value={camera}
                     onChange={handleCameraChange}
@@ -341,13 +341,13 @@ export default function ImportModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 flex items-center justify-between text-[12px] text-[#A1A1A6]">
+                  <label className="mb-1 flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
                     <span>镜头</span>
                     {matchedCamera?.fixedLens && (
-                      <span className="text-[10.5px] text-[#0A84FF]">已自动填标配</span>
+                      <span className="text-[11px] text-[#0A84FF]">已自动填标配</span>
                     )}
                     {!matchedCamera?.fixedLens && matchedCamera && (
-                      <span className="text-[10.5px] text-[#8E8E93]">
+                      <span className="text-[11px] text-[var(--text-muted)]">
                         {matchedCamera.mount} 置顶
                       </span>
                     )}
@@ -367,7 +367,7 @@ export default function ImportModal({
                   value={sceneNotes}
                   onChange={(e) => setSceneNotes(e.target.value)}
                   placeholder="场景备注（选填）"
-                  className="h-9 w-full rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 text-[13px] text-[#F5F5F7] placeholder-[#636366] outline-none focus:border-[#0A84FF]"
+                  className="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-white/[0.05] px-3 text-[13px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[#0A84FF]"
                 />
               )}
             </div>
@@ -379,7 +379,7 @@ export default function ImportModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-9 rounded-full border border-white/[0.1] px-4 text-[13px] text-[#A1A1A6] transition hover:bg-white/[0.06] hover:text-[#F5F5F7]"
+              className="h-9 rounded-full border border-[var(--border-subtle)] px-4 text-[13px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               取消
             </button>

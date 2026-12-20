@@ -197,7 +197,7 @@ export default function ComboInput({
                     </div>
                     {item.sublabel && (
                       <div
-                        className={`truncate text-[10.5px] leading-tight ${
+                        className={`truncate text-[11px] leading-tight ${
                           active ? "text-white/75" : "text-[#8E8E93]"
                         }`}
                       >
@@ -209,7 +209,7 @@ export default function ComboInput({
                 <div className="flex shrink-0 items-center gap-1.5">
                   {item.tag && (
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] tabular-nums ${
+                      className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${
                         active
                           ? "bg-white/20 text-white"
                           : item.priority >= 50 && !item.isHistory
@@ -222,7 +222,7 @@ export default function ComboInput({
                   )}
                   {item.isHistory && (
                     <span
-                      className={`flex items-center gap-0.5 text-[10px] ${
+                      className={`flex items-center gap-0.5 text-[11px] ${
                         active ? "text-white/85" : "text-[#8E8E93]"
                       }`}
                     >

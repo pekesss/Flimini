@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
@@ -98,6 +99,8 @@ export default function App() {
   } | null>(null);
   const [cacheProgress, setCacheProgress] = useState<Record<string, RollCacheProgress>>({});
   const [toast, setToast] = useState<string | null>(null);
+  const [dragHovering, setDragHovering] = useState(false);
+  const [rollRefreshKey, setRollRefreshKey] = useState(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -513,6 +516,117 @@ export default function App() {
     return list;
   }, [wbPaletteCommands, openRollId, openCollectionId, sidebarOpen, rolls, collections, refreshRolls]);
 
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    getCurrentWindow()
+      .onDragDropEvent(async (event) => {
+        if (!active) return;
+        const payload = event.payload;
+        if (payload.type === "enter" || payload.type === "over") {
+          setDragHovering(true);
+          return;
+        }
+        if (payload.type === "leave") {
+          setDragHovering(false);
+          return;
+        }
+        if (payload.type === "drop") {
+          setDragHovering(false);
+          const droppedPaths = payload.paths ?? [];
+          if (droppedPaths.length === 0) return;
+
+          try {
+            const classified = await invoke<{ folders: string[]; images: string[] }>(
+              "classify_dropped_paths",
+              { paths: droppedPaths }
+            );
+            if (!active) return;
+
+            if (classified.folders.length > 0) {
+              if (openRollId && !openCollectionId && !openTempRoll) {
+                const res = await invoke<{ addedCount: number; skippedCount: number }>(
+                  "append_folders_to_roll",
+                  { rollId: openRollId, folderPaths: classified.folders }
+                );
+                await refreshRolls();
+                setRollRefreshKey((k) => k + 1);
+                showToast(
+                  res.addedCount > 0
+                    ? `已追加 ${res.addedCount} 张照片到当前项目${
+                        res.skippedCount > 0 ? `（跳过重复 ${res.skippedCount} 张）` : ""
+                      }`
+                    : "所拖文件夹内没有新增照片"
+                );
+              } else {
+                const folders = await invoke<FolderInspectResult[]>("inspect_folders_batch", {
+                  folderPaths: classified.folders,
+                });
+                if (folders.length === 0) {
+                  showToast("所拖文件夹内未检测到 JPG / BMP / TIFF / PNG 照片");
+                  return;
+                }
+                if (openTempRoll) {
+                  const tid = openTempRoll.id;
+                  setOpenTempRoll(null);
+                  invoke("delete_roll", { rollId: tid }).catch(() => {});
+                }
+                setOpenRollId(null);
+                setOpenCollectionId(null);
+                setImportState({ folders, bindRollId: null });
+              }
+              return;
+            }
+
+            if (classified.images.length > 0) {
+              const tempRoll = await invoke<RollSummary>("open_temp_photos", {
+                filePaths: classified.images,
+              });
+              if (openTempRoll) {
+                const tid = openTempRoll.id;
+                invoke("delete_roll", { rollId: tid }).catch(() => {});
+              }
+              setOpenRollId(null);
+              setOpenCollectionId(null);
+              setOpenTempRoll(tempRoll);
+              return;
+            }
+
+            showToast("未检测到支持的图片文件或文件夹");
+          } catch (err) {
+            showToast(`拖放处理失败：${String(err)}`);
+          }
+        }
+      })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [openRollId, openCollectionId, openTempRoll, refreshRolls, showToast]);
+
+  const dragOverlay = dragHovering ? (
+    <div className="pointer-events-none fixed inset-0 z-[100] flex items-center justify-center border-2 border-dashed border-[#E8A849]/70 bg-[#0B0B0D]/80 backdrop-blur-sm">
+      <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-white/[0.12] bg-[#16161B]/95 px-8 py-6 text-center shadow-2xl">
+        <FolderPlus className="h-8 w-8 text-[#E8A849]" strokeWidth={1.6} />
+        <div className="text-[15px] font-semibold text-white">
+          {openRollId && !openCollectionId && !openTempRoll
+            ? "松开以追加文件夹到当前项目，或临时打开图片"
+            : "松开以导入文件夹或打开图片"}
+        </div>
+        <div className="text-[12px] text-[#A1A1A6]">
+          支持 JPG / PNG / BMP / TIFF，原片始终只读
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (openTempRoll) {
     return (
       <>
@@ -547,7 +661,14 @@ export default function App() {
           onRegisterCommands={setWbPaletteCommands}
           onRollUpdated={refreshRolls}
           externalModalOpen={paletteOpen || settingsTab !== null}
+          refreshTick={rollRefreshKey}
         />
+        {dragOverlay}
+        {toast && (
+          <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/[0.12] bg-[#242428]/95 px-4 py-2 text-[12px] text-[#F5F5F7] shadow-xl backdrop-blur-md">
+            {toast}
+          </div>
+        )}
         {paletteOpen && (
           <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
         )}
@@ -599,7 +720,14 @@ export default function App() {
           onRegisterCommands={setWbPaletteCommands}
           onRollUpdated={refreshRolls}
           externalModalOpen={paletteOpen || settingsTab !== null}
+          refreshTick={rollRefreshKey}
         />
+        {dragOverlay}
+        {toast && (
+          <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/[0.12] bg-[#242428]/95 px-4 py-2 text-[12px] text-[#F5F5F7] shadow-xl backdrop-blur-md">
+            {toast}
+          </div>
+        )}
         {paletteOpen && (
           <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
         )}
@@ -947,7 +1075,7 @@ export default function App() {
       <main className="flex flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
         <header
           data-tauri-drag-region
-          className="flex h-11 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] pr-2.5 pl-3"
+          className="flex h-11 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] pr-0 pl-3"
         >
           <div className="flex w-full max-w-md items-center gap-2">
             <button
@@ -977,32 +1105,32 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex h-full shrink-0 items-center gap-2 whitespace-nowrap">
             <button
               onClick={handleOpenTempPhotos}
               title="临时打开 1 张或多张图片：看图、调色、导出，不建项目，退出后自动清理 (Ctrl+O)"
-              className="metal-bevel flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              className="metal-bevel flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
-              <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.6} />
-              打开图片
+              <ImageIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+              <span className="hidden lg:inline">打开图片</span>
             </button>
             <button
               onClick={() => setShowNewRoll(true)}
               title="先记下胶卷与器材信息建档，收到冲扫文件后再添加照片文件夹"
-              className="metal-bevel flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+              className="metal-bevel flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
             >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
               新建项目
             </button>
             <button
               onClick={() => handlePickFolder(null)}
               title="从已有的冲扫照片文件夹直接导入，并建立项目开始选片"
-              className="flex h-7 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3 text-[12px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
+              className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--cta-bg)] px-3 text-[12px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
             >
-              <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <FolderPlus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
               导入项目
             </button>
-            <div className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+            <div className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
             <WindowControls />
           </div>
         </header>
@@ -1224,7 +1352,7 @@ export default function App() {
           >
             <Command className="h-2.5 w-2.5" />
             <span>命令面板</span>
-            <kbd className="font-mono text-[10.5px] opacity-75">Ctrl+K</kbd>
+            <kbd className="font-mono text-[11px] opacity-75">Ctrl+K</kbd>
           </button>
           <span className="font-mono text-[11px]">v{coreStatus?.version ?? "0.1.0"}</span>
         </div>
@@ -1334,6 +1462,8 @@ export default function App() {
           onClose={() => setSettingsTab(null)}
         />
       )}
+
+      {dragOverlay}
 
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/[0.12] bg-[#242428]/95 px-4 py-2 text-[12px] text-[#F5F5F7] shadow-xl backdrop-blur-md">

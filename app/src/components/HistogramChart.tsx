@@ -175,7 +175,7 @@ export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
 
   return (
     <div className="rounded-xl border border-white/[0.07] bg-[#0A0A0C] p-2.5 shadow-[inset_0_1px_3px_rgba(0,0,0,0.6)]">
-      <div className="mb-1.5 flex items-center justify-between text-[10px] tracking-wider text-[#5C5C64]">
+      <div className="mb-1.5 flex items-center justify-between text-[11px] tracking-wider text-[#5C5C64]">
         <div className="flex items-center gap-1.5">
           <span
             title="暗部溢出指示"

@@ -86,10 +86,10 @@ function SettingRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-white/[0.06] py-3.5 last:border-0">
+    <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] py-3.5 last:border-0">
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-[#F2F2F5]">{title}</div>
-        <div className="mt-0.5 text-[11.5px] leading-relaxed text-[#8E8E93]">{desc}</div>
+        <div className="text-[13px] font-medium text-[var(--text-primary)]">{title}</div>
+        <div className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--text-muted)]">{desc}</div>
       </div>
       <div className="shrink-0 pt-0.5">{children}</div>
     </div>
@@ -209,25 +209,25 @@ export default function SettingsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[660px] w-full max-w-[920px] flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#1C1C20] shadow-2xl"
+        className="flex h-[min(660px,calc(100vh-40px))] w-full max-w-[920px] flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl"
       >
-        <div className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] px-5">
+        <div className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-5">
           <div className="flex items-center gap-2">
             <Settings className="h-4 w-4 text-[#E8A849]" />
-            <h2 className="text-[14.5px] font-semibold text-[#F5F5F7]">设置</h2>
-            <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-[#8E8E93]">
+            <h2 className="text-[14.5px] font-semibold text-[var(--text-primary)]">设置</h2>
+            <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-muted)]">
               Ctrl+,
             </span>
           </div>
 
           <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8E8E93]" />
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索设置项（如：主题 / 放大镜 / 导出 / 快捷键 / 总库）..."
-              className="h-8 w-full rounded-lg border border-white/[0.1] bg-[#141417] pr-3 pl-8 text-[12px] text-[#F5F5F7] placeholder-[#6E6E76] outline-none focus:border-[#0A84FF]"
+              className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pr-3 pl-8 text-[12px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[#0A84FF]"
             />
           </div>
 
@@ -236,7 +236,7 @@ export default function SettingsModal({
               type="button"
               onClick={() => onChangeSettings({ ...DEFAULT_APP_SETTINGS })}
               title="恢复全部偏好设置为默认值"
-              className="flex h-7 items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 text-[11px] text-[#A1A1A6] transition hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--hover-bg)] px-2.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               <RotateCcw className="h-3 w-3" />
               重置默认
@@ -244,7 +244,7 @@ export default function SettingsModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -252,7 +252,7 @@ export default function SettingsModal({
         </div>
 
         <div className="flex flex-1 overflow-hidden">
-          <aside className="w-[188px] shrink-0 border-r border-white/[0.08] bg-[#16161A] p-2.5">
+          <aside className="w-[188px] shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)] p-2.5">
             <div className="space-y-0.5">
               {CATEGORIES.map((cat) => {
                 const Icon = cat.icon;
@@ -268,10 +268,10 @@ export default function SettingsModal({
                     className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12.5px] font-medium transition ${
                       active
                         ? "bg-[#0A84FF]/20 text-white"
-                        : "text-[#A1A1A6] hover:bg-white/[0.05] hover:text-[#F5F5F7]"
+                        : "text-[var(--text-secondary)] hover:bg-white/[0.05] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <Icon className={`h-3.5 w-3.5 ${active ? "text-[#64B5FF]" : "text-[#8E8E93]"}`} />
+                    <Icon className={`h-3.5 w-3.5 ${active ? "text-[#64B5FF]" : "text-[var(--text-muted)]"}`} />
                     {cat.label}
                   </button>
                 );
@@ -282,7 +282,7 @@ export default function SettingsModal({
           <div className="flex-1 overflow-y-auto px-7 py-5">
             {showSection("general") && (
               <section className="mb-7">
-                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
+                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
                   常用与外观
                 </h3>
                 {matches("主题 配色 深黑 浅白 米白 深灰 theme appearance") && (
@@ -299,7 +299,7 @@ export default function SettingsModal({
                           className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] transition ${
                             theme === t.id
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6] hover:text-white"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           <span
@@ -339,7 +339,7 @@ export default function SettingsModal({
 
             {showSection("culling") && (
               <section className="mb-7">
-                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
+                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
                   选片与放大镜
                 </h3>
                 {matches("自动前进 选片 保留 废片 星级 auto advance") && (
@@ -372,7 +372,7 @@ export default function SettingsModal({
                           className={`rounded-lg border px-3 py-1 text-[11.5px] transition ${
                             settings.loupeShape === opt.id
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {opt.label}
@@ -395,7 +395,7 @@ export default function SettingsModal({
                           className={`rounded-lg border px-2.5 py-1 font-mono text-[11.5px] transition ${
                             settings.defaultLoupeZoom === z
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {z}×
@@ -424,7 +424,7 @@ export default function SettingsModal({
                           className={`rounded-lg border px-2.5 py-1 text-[11.5px] transition ${
                             settings.projectorStyle === opt.id
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {opt.label}
@@ -458,7 +458,7 @@ export default function SettingsModal({
                           className={`rounded-lg border px-2.5 py-1 text-[11.5px] transition ${
                             settings.slideshowIntervalSec === sec
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {sec} 秒
@@ -472,13 +472,13 @@ export default function SettingsModal({
 
             {showSection("library") && (
               <section className="mb-7">
-                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
+                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
                   胶片总库与存储
                 </h3>
                 {matches("总库 路径 目录 文件夹 library root storage") && (
-                  <div className="border-b border-white/[0.06] py-3.5">
-                    <div className="text-[13px] font-medium text-[#F2F2F5]">胶片总库根目录</div>
-                    <div className="mt-0.5 text-[11.5px] text-[#8E8E93]">
+                  <div className="border-b border-[var(--border-subtle)] py-3.5">
+                    <div className="text-[13px] font-medium text-[var(--text-primary)]">胶片总库根目录</div>
+                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                       所有校验转移的胶片卷与默认导出文件夹都将归档于此目录下。
                     </div>
                     <div className="mt-2.5 flex items-center gap-2">
@@ -486,12 +486,12 @@ export default function SettingsModal({
                         type="text"
                         value={rootInput}
                         onChange={(e) => setRootInput(e.target.value)}
-                        className="h-8 flex-1 rounded-lg border border-white/[0.1] bg-[#141417] px-2.5 font-mono text-[11.5px] text-[#E5E5EA] outline-none focus:border-[#0A84FF]"
+                        className="h-8 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                       />
                       <button
                         type="button"
                         onClick={handleBrowseRoot}
-                        className="flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.05] px-3 text-[11.5px] text-[#E5E5EA] hover:bg-white/[0.1]"
+                        className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white/[0.05] px-3 text-[11.5px] text-[var(--text-primary)] hover:bg-[var(--hover-bg)]"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                         浏览
@@ -545,7 +545,7 @@ export default function SettingsModal({
                           className={`rounded-lg border px-2.5 py-1 text-[11.5px] transition ${
                             settings.defaultTransferMode === opt.id
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {opt.label}
@@ -559,7 +559,7 @@ export default function SettingsModal({
 
             {showSection("export") && (
               <section className="mb-7">
-                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
+                <h3 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
                   导出与印样默认
                 </h3>
                 {matches("导出 格式 jpg png export format") && (
@@ -576,7 +576,7 @@ export default function SettingsModal({
                           className={`rounded-lg border px-3 py-1 font-mono text-[11.5px] uppercase transition ${
                             settings.defaultExportFormat === fmt
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {fmt}
@@ -599,7 +599,7 @@ export default function SettingsModal({
                           className={`rounded-lg border px-2.5 py-1 font-mono text-[11.5px] transition ${
                             settings.defaultExportQuality === qual
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           {qual}%
@@ -639,7 +639,7 @@ export default function SettingsModal({
                           className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] transition ${
                             settings.defaultContactPaper === p.hex
                               ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                           }`}
                         >
                           <span
@@ -657,22 +657,22 @@ export default function SettingsModal({
 
             {showSection("shortcuts") && filteredShortcuts.length > 0 && (
               <section className="mb-7">
-                <h3 className="mb-2.5 text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
+                <h3 className="mb-2.5 text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
                   快捷键速查
                 </h3>
-                <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#141417]">
+                <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
                   {filteredShortcuts.map((s) => (
                     <div
                       key={`${s.group}-${s.key}`}
                       className="flex items-center justify-between gap-3 border-b border-white/[0.05] px-3.5 py-2 text-[12px] last:border-0"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#8E8E93]">
+                        <span className="shrink-0 rounded bg-[var(--hover-bg)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
                           {s.group}
                         </span>
-                        <span className="truncate text-[#D1D1D6]">{s.desc}</span>
+                        <span className="truncate text-[var(--text-secondary)]">{s.desc}</span>
                       </div>
-                      <kbd className="shrink-0 rounded border border-white/[0.12] bg-white/[0.06] px-2 py-0.5 font-mono text-[10.5px] text-[#F5F5F7]">
+                      <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--hover-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
                         {s.key}
                       </kbd>
                     </div>
@@ -683,43 +683,43 @@ export default function SettingsModal({
 
             {showSection("about") && matches("关于 版本 开源 许可 隐私 about license") && (
               <section className="space-y-4">
-                <h3 className="text-[11px] font-semibold tracking-[0.1em] text-[#8E8E93] uppercase">
+                <h3 className="text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
                   关于与开源许可
                 </h3>
                 <div className="flex items-center gap-3.5">
                   <img
                     src="/flimini-mark.svg"
                     alt="Flimini"
-                    className="h-12 w-12 rounded-xl border border-white/[0.1] bg-[#111114] p-1 shadow-md"
+                    className="h-12 w-12 rounded-xl border border-[var(--border-subtle)] bg-[#111114] p-1 shadow-md"
                   />
                   <div>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-[17px] font-semibold text-white">Flimini</span>
-                      <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10.5px] text-[#A1A1A6]">
+                      <span className="text-[17px] font-semibold text-[var(--text-primary)]">Flimini</span>
+                      <span className="rounded bg-[var(--active-bg)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
                         v{coreVersion}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[12px] text-[#8E8E93]">
+                    <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
                       本地胶片选片、修图、印样与排版工具
                     </p>
                   </div>
                 </div>
 
-                <div className="space-y-1.5 rounded-xl border border-[#30D158]/25 bg-[#30D158]/[0.06] p-3.5 text-[11.5px] text-[#D1D1D6]">
+                <div className="space-y-1.5 rounded-xl border border-[#30D158]/25 bg-[#30D158]/[0.06] p-3.5 text-[11.5px] text-[var(--text-secondary)]">
                   <div className="flex items-center gap-1.5 font-medium text-[#30D158]">
                     <ShieldCheck className="h-3.5 w-3.5" />
                     原片只读保护与 100% 离线隐私承诺
                   </div>
-                  <p className="leading-relaxed text-[#A1A1A6]">
+                  <p className="leading-relaxed text-[var(--text-secondary)]">
                     所有原始底片扫描件严格只读，调色与裁剪以非破坏性参数存储于本地 SQLite；一键智能扶正基于纯离线本地模型运行，零照片上传云端。
                   </p>
                 </div>
 
-                <details className="group rounded-xl border border-white/[0.07] bg-[#141417]">
-                  <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-[11.5px] font-medium text-[#A1A1A6] transition hover:text-white [&::-webkit-details-marker]:hidden">
+                <details className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                  <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
                     <span>开源组件与字体许可致谢</span>
-                    <span className="text-[11px] text-[#636366] group-open:hidden">展开查看</span>
-                    <span className="hidden text-[11px] text-[#636366] group-open:inline">收起</span>
+                    <span className="text-[11px] text-[var(--text-muted)] group-open:hidden">展开查看</span>
+                    <span className="hidden text-[11px] text-[var(--text-muted)] group-open:inline">收起</span>
                   </summary>
                   <div className="space-y-1 border-t border-white/[0.05] px-3 py-2.5">
                     {OPEN_SOURCE_CREDITS.map((c) => (
@@ -727,14 +727,14 @@ export default function SettingsModal({
                         key={c.name}
                         className="flex items-center justify-between gap-2 border-b border-white/[0.04] pb-1.5 text-[11.5px] last:border-0 last:pb-0"
                       >
-                        <span className="truncate text-[#D1D1D6]">{c.name}</span>
-                        <span className="shrink-0 font-mono text-[10.5px] text-[#8E8E93]">
+                        <span className="truncate text-[var(--text-secondary)]">{c.name}</span>
+                        <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
                           {c.license}
                         </span>
                       </div>
                     ))}
                   </div>
-                  <p className="border-t border-white/[0.05] px-3.5 py-2 text-[11px] leading-relaxed text-[#636366]">
+                  <p className="border-t border-white/[0.05] px-3.5 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
                     已对全部 505 个 Rust 与前端依赖完成协议审计，未包含 GPL / AGPL 等传染性许可组件。
                   </p>
                 </details>

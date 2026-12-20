@@ -97,6 +97,7 @@ interface WorkbenchProps {
   onRegisterCommands?: (cmds: PaletteCommand[]) => void;
   onRollUpdated: () => void;
   externalModalOpen?: boolean;
+  refreshTick?: number;
 }
 
 type FilterKey = "all" | "picked" | "rejected" | "unflagged";
@@ -168,6 +169,7 @@ export default function Workbench({
   onRegisterCommands,
   onRollUpdated,
   externalModalOpen = false,
+  refreshTick = 0,
 }: WorkbenchProps) {
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -175,6 +177,10 @@ export default function Workbench({
   const [minRating, setMinRating] = useState<0 | 1 | 3 | 5>(0);
   const [folderFilter, setFolderFilter] = useState<string | null>(null);
   const [addingFolders, setAddingFolders] = useState(false);
+  const [missingFolders, setMissingFolders] = useState<
+    { folderPath: string; missingCount: number; totalCount: number }[]
+  >([]);
+  const [relocatingFolder, setRelocatingFolder] = useState<string | null>(null);
   const [cullHud, setCullHud] = useState<{
     text: string;
     tone: "pick" | "reject" | "star" | "neutral";
@@ -348,8 +354,18 @@ export default function Workbench({
       if (!collection && triggerWarm && list.some((p) => !p.thumbPath)) {
         invoke("warm_roll_cache", { rollId: roll.id }).catch(() => {});
       }
+      if (!collection && !isTemp && list.length > 0) {
+        invoke<{ folderPath: string; missingCount: number; totalCount: number }[]>(
+          "check_roll_missing_folders",
+          { rollId: roll.id }
+        )
+          .then((res) => setMissingFolders(res))
+          .catch(() => setMissingFolders([]));
+      } else {
+        setMissingFolders([]);
+      }
     },
-    [roll.id, collection]
+    [roll.id, collection, isTemp]
   );
 
   useEffect(() => {
@@ -391,6 +407,12 @@ export default function Workbench({
       if (unlistenOrient) unlistenOrient();
     };
   }, [loadPhotos, roll.id]);
+
+  useEffect(() => {
+    if (refreshTick > 0) {
+      loadPhotos(false);
+    }
+  }, [refreshTick, loadPhotos]);
 
   const projectFolders = useMemo(() => {
     const map = new Map<string, { path: string; name: string; count: number }>();
@@ -769,6 +791,35 @@ export default function Workbench({
     [commitPhotoEdit, imgBox.w, imgBox.h]
   );
 
+  const getBatchTargets = useCallback(
+    (fallback: PhotoItem): PhotoItem[] => {
+      if (selectedIds.size > 1 && selectedIds.has(fallback.id)) {
+        const list = photos.filter((p) => selectedIds.has(p.id));
+        if (list.length > 1) return list;
+      }
+      return [fallback];
+    },
+    [selectedIds, photos]
+  );
+
+  const applyBatchPhotoPatch = useCallback(
+    async (
+      targets: PhotoItem[],
+      patchBuilder: (p: PhotoItem) => {
+        pickStatus?: PhotoItem["pickStatus"];
+        rating?: number;
+        rotation?: number;
+      },
+      hudMessage?: string
+    ) => {
+      await Promise.all(targets.map((p) => applyPhotoPatch(p, patchBuilder(p), true)));
+      if (hudMessage && targets.length > 1) {
+        flashCullHud(hudMessage, "neutral");
+      }
+    },
+    [applyPhotoPatch, flashCullHud]
+  );
+
   const handleUndo = useCallback(async () => {
     const last = undoStack[undoStack.length - 1];
     if (!last) return;
@@ -972,6 +1023,36 @@ export default function Workbench({
     await loadPhotos();
     onRollUpdated();
     setOrientBanner({ message: "已一键撤销本次批量扶正" });
+  };
+
+  const handleRelocateFolder = async (oldFolder: string) => {
+    if (relocatingFolder) return;
+    try {
+      const picked = await open({
+        directory: true,
+        multiple: false,
+        title: "选择该文件夹当前所在位置（重新定位原片）",
+      });
+      if (!picked || typeof picked !== "string") return;
+      setRelocatingFolder(oldFolder);
+      const res = await invoke<{ updatedCount: number; stillMissing: number }>(
+        "relocate_roll_folder",
+        { rollId: roll.id, oldFolder, newFolder: picked }
+      );
+      await loadPhotos(false);
+      onRollUpdated();
+      invoke("warm_roll_cache", { rollId: roll.id }).catch(() => {});
+      setOrientBanner({
+        message:
+          res.stillMissing > 0
+            ? `已重新定位 ${res.updatedCount} 张原片（仍有 ${res.stillMissing} 张未在新目录找到）`
+            : `已重新定位 ${res.updatedCount} 张原片`,
+      });
+    } catch (err) {
+      setOrientBanner({ message: `重新定位失败：${String(err)}` });
+    } finally {
+      setRelocatingFolder(null);
+    }
   };
 
   const handleAppendFolders = async () => {
@@ -1183,27 +1264,64 @@ export default function Workbench({
 
       if (lower === "p") {
         e.preventDefault();
+        const targets = getBatchTargets(activePhoto);
         const nextPick = activePhoto.pickStatus === "picked" ? "unflagged" : "picked";
-        applyPhotoPatch(activePhoto, { pickStatus: nextPick });
-        if (nextPick !== "unflagged") advanceIfEnabled();
+        applyBatchPhotoPatch(
+          targets,
+          () => ({ pickStatus: nextPick }),
+          nextPick === "picked"
+            ? `✓ 已批量标精选（${targets.length} 张）`
+            : `已批量转为待选（${targets.length} 张）`
+        );
+        if (targets.length === 1 && nextPick !== "unflagged") advanceIfEnabled();
       } else if (lower === "x") {
         e.preventDefault();
+        const targets = getBatchTargets(activePhoto);
         const nextPick = activePhoto.pickStatus === "rejected" ? "unflagged" : "rejected";
-        applyPhotoPatch(activePhoto, { pickStatus: nextPick });
-        if (nextPick !== "unflagged") advanceIfEnabled();
+        applyBatchPhotoPatch(
+          targets,
+          () => ({ pickStatus: nextPick }),
+          nextPick === "rejected"
+            ? `✕ 已批量标未选（${targets.length} 张）`
+            : `已批量转为待选（${targets.length} 张）`
+        );
+        if (targets.length === 1 && nextPick !== "unflagged") advanceIfEnabled();
       } else if (lower === "u") {
         e.preventDefault();
-        applyPhotoPatch(activePhoto, { pickStatus: "unflagged" });
+        const targets = getBatchTargets(activePhoto);
+        applyBatchPhotoPatch(
+          targets,
+          () => ({ pickStatus: "unflagged" }),
+          `已批量转为待选（${targets.length} 张）`
+        );
       } else if (lower === "r") {
         e.preventDefault();
-        applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation + 90 });
+        const targets = getBatchTargets(activePhoto);
+        applyBatchPhotoPatch(
+          targets,
+          (p) => ({ rotation: p.rotation + 90 }),
+          `已批量顺时针旋转（${targets.length} 张）`
+        );
       } else if (lower === "l") {
         e.preventDefault();
-        applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation - 90 });
+        const targets = getBatchTargets(activePhoto);
+        applyBatchPhotoPatch(
+          targets,
+          (p) => ({ rotation: p.rotation - 90 }),
+          `已批量逆时针旋转（${targets.length} 张）`
+        );
       } else if (["0", "1", "2", "3", "4", "5"].includes(e.key)) {
         e.preventDefault();
-        applyPhotoPatch(activePhoto, { rating: Number(e.key) });
-        if (e.key !== "0") advanceIfEnabled();
+        const targets = getBatchTargets(activePhoto);
+        const nextRating = Number(e.key);
+        applyBatchPhotoPatch(
+          targets,
+          () => ({ rating: nextRating }),
+          nextRating > 0
+            ? `已批量打 ${nextRating}★（${targets.length} 张）`
+            : `已批量清除星级（${targets.length} 张）`
+        );
+        if (targets.length === 1 && e.key !== "0") advanceIfEnabled();
       }
     };
 
@@ -1234,6 +1352,8 @@ export default function Workbench({
     activeIndex,
     filteredPhotos,
     applyPhotoPatch,
+    getBatchTargets,
+    applyBatchPhotoPatch,
     handleUndo,
     handleRedo,
     toggleCompareMode,
@@ -1442,34 +1562,35 @@ export default function Workbench({
       {!immersive && (
         <header
           data-tauri-drag-region
-          className={`flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] pr-2.5 pl-3 transition-opacity duration-300 ${
+          className={`flex h-11 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] pr-0 pl-3 transition-opacity duration-300 ${
             lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             <button
               onClick={onBack}
-              className="flex h-7 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              title="返回项目库"
+              className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] xl:px-2.5"
             >
-              <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
-              项目库
+              <ChevronLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+              <span className="hidden xl:inline">项目库</span>
             </button>
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2 overflow-hidden">
               <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                 {roll.title}
               </span>
               {isTemp && (
-                <span className="rounded border border-[#E8A849]/40 bg-[#E8A849]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#E8A849]">
+                <span className="shrink-0 whitespace-nowrap rounded border border-[#E8A849]/40 bg-[#E8A849]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#E8A849]">
                   临时打开
                 </span>
               )}
               {roll.filmStock && (
-                <span className="hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)] sm:inline">
+                <span className="hidden shrink-0 whitespace-nowrap rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] 2xl:inline">
                   {roll.filmStock}
                 </span>
               )}
               {activePhoto && (
-                <span className="tabular-nums font-mono text-[11.5px] text-[var(--text-muted)]">
+                <span className="hidden shrink-0 whitespace-nowrap tabular-nums font-mono text-[11.5px] text-[var(--text-muted)] xl:inline">
                   {String(activeIndex + 1).padStart(2, "0")} /{" "}
                   {String(filteredPhotos.length).padStart(2, "0")}
                 </span>
@@ -1477,7 +1598,7 @@ export default function Workbench({
             </div>
           </div>
 
-          <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11.5px]">
+          <div className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11.5px]">
             {(
               [
                 { key: "all", label: `全部 ${counts.all}` },
@@ -1489,7 +1610,7 @@ export default function Workbench({
               <button
                 key={tab.key}
                 onClick={() => setFilter(tab.key)}
-                className={`tabular-nums rounded-md px-2.5 py-1 font-medium transition ${
+                className={`shrink-0 whitespace-nowrap tabular-nums rounded-md px-2 py-1 font-medium transition xl:px-2.5 ${
                   filter === tab.key
                     ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -1498,7 +1619,7 @@ export default function Workbench({
                 {tab.label}
               </button>
             ))}
-            <div className="mx-0.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+            <div className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--border-subtle)]" />
             <button
               type="button"
               onClick={() => {
@@ -1507,24 +1628,24 @@ export default function Workbench({
                 setMinRating(next);
               }}
               title="按星级筛选（点击循环切换：不限 → ≥1★ → ≥3★ → 5★）"
-              className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 font-medium transition ${
                 minRating > 0
                   ? "bg-[#E8A849]/20 text-[#E8A849]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
-              <Star className={`h-3 w-3 ${minRating > 0 ? "fill-[#E8A849]" : ""}`} />
+              <Star className={`h-3 w-3 shrink-0 ${minRating > 0 ? "fill-[#E8A849]" : ""}`} />
               <span className="tabular-nums text-[11px]">
                 {minRating === 0 ? "星级" : minRating === 5 ? "5★" : `≥${minRating}★`}
               </span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap">
             {cacheProgress && (
               <span
                 title="正在后台生成缩略图缓存，不影响继续操作"
-                className="flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 tabular-nums text-[10.5px] text-[var(--text-secondary)]"
+                className="hidden shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 tabular-nums text-[11px] text-[var(--text-secondary)] xl:flex"
               >
                 <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.8} />
                 预热 {cacheProgress.done}/{cacheProgress.total}
@@ -1532,7 +1653,7 @@ export default function Workbench({
             )}
 
             {orientBusy && (
-              <span className="flex items-center gap-1 rounded border border-[#E8A849]/35 bg-[#E8A849]/12 px-2 py-0.5 tabular-nums text-[10.5px] text-[#E8A849]">
+              <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#E8A849]/35 bg-[#E8A849]/12 px-2 py-0.5 tabular-nums text-[11px] text-[#E8A849] xl:flex">
                 <Compass className="h-3 w-3 animate-spin" />
                 {orientProgress
                   ? `扶正 ${orientProgress.done}/${orientProgress.total}`
@@ -1540,36 +1661,7 @@ export default function Workbench({
               </span>
             )}
 
-            {selectedIds.size > 0 && (
-              <div className="flex items-center gap-1 rounded-lg border border-[#0A84FF]/35 bg-[#0A84FF]/12 px-2 py-1 text-[11px]">
-                <span className="tabular-nums font-medium text-[#64B5FF]">
-                  已选 {selectedIds.size}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCollectionPickerIds(Array.from(selectedIds))}
-                  className="rounded px-1 text-[#E8A849] transition hover:bg-white/[0.08]"
-                >
-                  放入清单
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds(new Set(filteredPhotos.map((p) => p.id)))}
-                  className="rounded px-1 text-[var(--text-secondary)] transition hover:bg-white/[0.08] hover:text-[var(--text-primary)]"
-                >
-                  全选
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds(new Set())}
-                  className="rounded px-1 text-[var(--text-muted)] transition hover:bg-white/[0.08] hover:text-[var(--text-primary)]"
-                >
-                  清空
-                </button>
-              </div>
-            )}
-
-            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
               <button
                 onClick={() => {
                   setCompareMode(false);
@@ -1578,14 +1670,14 @@ export default function Workbench({
                   setGridMode((v) => !v);
                 }}
                 title="网格视图 (G)"
-                className={`flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition ${
+                className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium transition ${
                   gridMode
                     ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
                     : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.5} />
-                <span className="hidden lg:inline">网格</span>
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                <span className="hidden xl:inline">网格</span>
               </button>
               <button
                 onClick={() => {
@@ -1593,18 +1685,18 @@ export default function Workbench({
                   toggleCompareMode();
                 }}
                 title="并排对比 2~4 张 (C)"
-                className={`flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition ${
+                className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium transition ${
                   compareMode
                     ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
                     : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <LightboxCompareIcon className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline">对比</span>
+                <LightboxCompareIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden xl:inline">对比</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
               <button
                 type="button"
                 onClick={() => setLeftBarOpen((v) => !v)}
@@ -1637,13 +1729,13 @@ export default function Workbench({
                   setEditOpen((v) => !v);
                 }}
                 title={editOpen ? "收起右侧调色编辑栏 (E)" : "展开右侧调色编辑栏 (E)"}
-                className={`flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition ${
+                className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium transition ${
                   editOpen
                     ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
                     : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <PanelRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                <PanelRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
                 <span className="hidden xl:inline">编辑</span>
               </button>
             </div>
@@ -1671,7 +1763,7 @@ export default function Workbench({
                     onClick={() => setMoreMenuOpen(false)}
                     className="fixed inset-0 z-40"
                   />
-                  <div className="absolute right-0 top-9 z-50 w-60 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
+                  <div className="absolute right-0 top-9 z-50 w-60 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/96 p-1.5 text-[12px] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl">
                     {!collection && (
                       <button
                         type="button"
@@ -1680,7 +1772,7 @@ export default function Workbench({
                           setMoreMenuOpen(false);
                           handleAutoOrientRoll();
                         }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
                       >
                         <span className="flex items-center gap-2">
                           <Compass className="h-3.5 w-3.5 text-[#E8A849]" />
@@ -1695,13 +1787,13 @@ export default function Workbench({
                         setMoreMenuOpen(false);
                         setSlideshowOpen(true);
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
                     >
                       <span className="flex items-center gap-2">
-                        <Play className="h-3.5 w-3.5 text-[#8E8E93]" />
+                        <Play className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                         全屏幻灯片放映
                       </span>
-                      <span className="font-mono text-[10px] text-[#8E8E93]">S</span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">S</span>
                     </button>
                     <button
                       type="button"
@@ -1709,13 +1801,13 @@ export default function Workbench({
                         setMoreMenuOpen(false);
                         setLightsOut((v) => !v);
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                     >
                       <span className="flex items-center gap-2">
-                        <Moon className={`h-3.5 w-3.5 ${lightsOut ? "text-[#E8A849]" : "text-[#8E8E93]"}`} />
+                        <Moon className={`h-3.5 w-3.5 ${lightsOut ? "text-[#E8A849]" : "text-[var(--text-muted)]"}`} />
                         {lightsOut ? "关闭熄灯模式" : "熄灯模式"}
                       </span>
-                      <span className="font-mono text-[10px] text-[#8E8E93]">O</span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">O</span>
                     </button>
                     <button
                       type="button"
@@ -1725,13 +1817,13 @@ export default function Workbench({
                         setLightsOut(false);
                         setImmersive(true);
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                     >
                       <span className="flex items-center gap-2">
-                        <Maximize2 className="h-3.5 w-3.5 text-[#8E8E93]" />
+                        <Maximize2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                         全屏看图
                       </span>
-                      <span className="font-mono text-[10px] text-[#8E8E93]">F</span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">F</span>
                     </button>
 
                     {!collection && !isTemp && (
@@ -1743,7 +1835,7 @@ export default function Workbench({
                             setMoreMenuOpen(false);
                             handleAppendFolders();
                           }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                         >
                           <FolderPlus className="h-3.5 w-3.5 text-[#0A84FF]" />
                           添加照片文件夹到本项目
@@ -1754,9 +1846,9 @@ export default function Workbench({
                             setMoreMenuOpen(false);
                             setShowEditRoll(true);
                           }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                         >
-                          <Pencil className="h-3.5 w-3.5 text-[#8E8E93]" />
+                          <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                           编辑项目档案信息
                         </button>
                         <button
@@ -1765,16 +1857,30 @@ export default function Workbench({
                             setMoreMenuOpen(false);
                             toggleArchiveRoll();
                           }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                         >
                           <Archive
                             className={`h-3.5 w-3.5 ${
-                              rollStatus === "archived" ? "text-[#34C759]" : "text-[#8E8E93]"
+                              rollStatus === "archived" ? "text-[#34C759]" : "text-[var(--text-muted)]"
                             }`}
                           />
                           {rollStatus === "archived" ? "已归档（切回进行中）" : "标记为已归档"}
                         </button>
                       </>
+                    )}
+
+                    {activePhoto && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          invoke("reveal_in_explorer", { path: activePhoto.filePath }).catch(() => {});
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                        在资源管理器中定位原片
+                      </button>
                     )}
 
                     <div className="my-1 h-px bg-white/[0.08]" />
@@ -1784,29 +1890,29 @@ export default function Workbench({
                         setMoreMenuOpen(false);
                         setShowShortcuts(true);
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                     >
                       <span className="flex items-center gap-2">
-                        <Command className="h-3.5 w-3.5 text-[#8E8E93]" />
+                        <Command className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                         快捷键速查
                       </span>
-                      <span className="font-mono text-[10px] text-[#8E8E93]">?</span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">?</span>
                     </button>
                   </div>
                 </>
               )}
             </div>
 
-            <div className="relative flex items-center">
+            <div className="relative flex h-full shrink-0 items-center">
               <button
                 onClick={() => {
                   setExportMenuOpen(false);
                   setShowExport(true);
                 }}
                 title="批量导出 JPG / PNG (Ctrl+E)"
-                className="flex h-7 items-center gap-1.5 rounded-l-lg bg-[var(--cta-bg)] pl-3 pr-2 text-[12px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
+                className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-[var(--cta-bg)] pl-3 pr-2 text-[12px] font-semibold text-[var(--cta-text)] transition hover:opacity-90"
               >
-                <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
+                <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
                 {selectedIds.size > 0 ? `导出 (${selectedIds.size})` : "导出"}
               </button>
               <button
@@ -1816,9 +1922,9 @@ export default function Workbench({
                   setExportMenuOpen((v) => !v);
                 }}
                 title="更多导出方式：4K 接触印样 / A4 排版设计"
-                className="flex h-7 items-center justify-center rounded-r-lg border-l border-black/15 bg-[var(--cta-bg)] px-1.5 text-[var(--cta-text)] transition hover:opacity-90"
+                className="flex h-7 shrink-0 items-center justify-center rounded-r-lg border-l border-black/15 bg-[var(--cta-bg)] px-1.5 text-[var(--cta-text)] transition hover:opacity-90"
               >
-                <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
               </button>
 
               {exportMenuOpen && (
@@ -1827,14 +1933,14 @@ export default function Workbench({
                     onClick={() => setExportMenuOpen(false)}
                     className="fixed inset-0 z-40"
                   />
-                  <div className="absolute right-0 top-9 z-50 w-56 overflow-hidden rounded-xl border border-white/[0.12] bg-[#1E1E22]/96 p-1.5 text-[12px] text-[#E5E5EA] shadow-2xl backdrop-blur-xl">
+                  <div className="absolute right-0 top-9 z-50 w-56 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/96 p-1.5 text-[12px] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl">
                     <button
                       type="button"
                       onClick={() => {
                         setExportMenuOpen(false);
                         setShowQuickSort(true);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                     >
                       <FolderOutput className="h-3.5 w-3.5 text-[#E8A849]" />
                       快速分拣原片（建子文件夹）
@@ -1845,13 +1951,13 @@ export default function Workbench({
                         setExportMenuOpen(false);
                         setShowExport(true);
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08]"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
                     >
                       <span className="flex items-center gap-2">
                         <Download className="h-3.5 w-3.5 text-[#0A84FF]" />
                         批量导出照片
                       </span>
-                      <span className="font-mono text-[10px] text-[#8E8E93]">Ctrl+E</span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">Ctrl+E</span>
                     </button>
                     <button
                       type="button"
@@ -1860,7 +1966,7 @@ export default function Workbench({
                         setExportMenuOpen(false);
                         setShowContactExport(true);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
                     >
                       <LayoutGrid className="h-3.5 w-3.5 text-[#E8A849]" />
                       导出 4K 接触印样大图
@@ -1872,7 +1978,7 @@ export default function Workbench({
                         setExportMenuOpen(false);
                         setShowPaperLayout(true);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-white/[0.08] disabled:opacity-40"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
                     >
                       <BookOpen className="h-3.5 w-3.5 text-[#30D158]" />
                       A4 纸张排版设计工作台
@@ -1888,10 +1994,32 @@ export default function Workbench({
         </header>
       )}
 
+      {!immersive && missingFolders.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E8A849]/30 bg-[#E8A849]/10 px-3 py-1.5 text-[12px] text-[#E8A849]">
+          <div className="flex min-w-0 items-center gap-2">
+            <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              未找到原片目录（外接盘符可能已变更）：
+              <span className="font-mono">{missingFolders[0].folderPath}</span>
+              （缺 {missingFolders[0].missingCount}/{missingFolders[0].totalCount} 张
+              {missingFolders.length > 1 ? `，另有 ${missingFolders.length - 1} 个目录` : ""}）
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={relocatingFolder === missingFolders[0].folderPath}
+            onClick={() => handleRelocateFolder(missingFolders[0].folderPath)}
+            className="shrink-0 rounded-md border border-[#E8A849]/50 bg-[#E8A849]/20 px-2.5 py-0.5 text-[11.5px] font-medium text-[#F5D08A] transition hover:bg-[#E8A849]/30 disabled:opacity-50"
+          >
+            {relocatingFolder === missingFolders[0].folderPath ? "定位中..." : "重新定位文件夹"}
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-1 overflow-hidden">
       {leftBarOpen && !immersive && (
         <aside className="flex w-[204px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
             <span>本地文件夹与项目</span>
             <button
               type="button"
@@ -1915,7 +2043,7 @@ export default function Workbench({
                     <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                   )}
                   <span className="truncate">{roll.title}</span>
-                  <span className="ml-1 shrink-0 font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                  <span className="ml-1 shrink-0 font-mono text-[11px] font-normal text-[var(--text-muted)]">
                     ({projectFolders.length})
                   </span>
                 </button>
@@ -1925,7 +2053,7 @@ export default function Workbench({
                     onClick={handleAppendFolders}
                     disabled={addingFolders}
                     title="向当前项目追加更多本地照片文件夹"
-                    className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#0A84FF] hover:bg-white/[0.08]"
+                    className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-[#0A84FF] hover:bg-[var(--hover-bg)]"
                   >
                     + 添加
                   </button>
@@ -1947,7 +2075,7 @@ export default function Workbench({
                       <FolderOpen className="h-3 w-3 shrink-0 text-[#E8A849]" />
                       <span className="truncate">全部照片</span>
                     </span>
-                    <span className="tabular-nums text-[10px] opacity-60">{photos.length}</span>
+                    <span className="tabular-nums text-[11px] opacity-60">{photos.length}</span>
                   </button>
                   {projectFolders.map((f) => (
                     <button
@@ -1966,11 +2094,11 @@ export default function Workbench({
                           <FolderOpen className="h-3 w-3 shrink-0 opacity-70" />
                           <span className="truncate">{f.name}</span>
                         </span>
-                        <span className="shrink-0 tabular-nums text-[10px] opacity-60">
+                        <span className="shrink-0 tabular-nums text-[11px] opacity-60">
                           {f.count}
                         </span>
                       </div>
-                      <span className="mt-0.5 w-full truncate pl-4 font-mono text-[9.5px] text-[var(--text-muted)]">
+                      <span className="mt-0.5 w-full truncate pl-4 font-mono text-[11px] text-[var(--text-muted)]">
                         {f.path}
                       </span>
                     </button>
@@ -1991,7 +2119,7 @@ export default function Workbench({
                   <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                 )}
                 <span>所有项目</span>
-                <span className="ml-1 font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                <span className="ml-1 font-mono text-[11px] font-normal text-[var(--text-muted)]">
                   ({rolls.length})
                 </span>
               </button>
@@ -2014,7 +2142,7 @@ export default function Workbench({
                           <Film className="h-3 w-3 shrink-0 opacity-65" />
                           <span className="truncate">{r.title}</span>
                         </span>
-                        <span className="shrink-0 tabular-nums text-[10px] opacity-60">
+                        <span className="shrink-0 tabular-nums text-[11px] opacity-60">
                           {r.totalPhotos}
                         </span>
                       </button>
@@ -2037,7 +2165,7 @@ export default function Workbench({
                     <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                   )}
                   <span>我的清单</span>
-                  <span className="ml-1 font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                  <span className="ml-1 font-mono text-[11px] font-normal text-[var(--text-muted)]">
                     ({collections.length})
                   </span>
                 </button>
@@ -2064,7 +2192,7 @@ export default function Workbench({
                             )}
                             <span className="truncate">{c.name}</span>
                           </span>
-                          <span className="shrink-0 tabular-nums text-[10px] opacity-60">
+                          <span className="shrink-0 tabular-nums text-[11px] opacity-60">
                             {c.photoCount}
                           </span>
                         </button>
@@ -2105,9 +2233,74 @@ export default function Workbench({
           lightsOut ? "bg-[#060608]" : "bg-[var(--bg-canvas)]"
         } ${gridMode ? "p-0" : "p-4"}`}
       >
-        {!immersive && !gridMode && filteredPhotos.length > 0 && (
+        {!immersive && selectedIds.size > 0 && (
+          <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3 py-1.5 text-[12px] shadow-2xl backdrop-blur-xl">
+            <span className="tabular-nums font-medium text-[#0A84FF]">
+              已选 {selectedIds.size} 张
+            </span>
+            <div className="mx-1 h-3.5 w-px bg-[var(--border-subtle)]" />
+            <button
+              type="button"
+              onClick={() => {
+                const targets = photos.filter((p) => selectedIds.has(p.id));
+                applyBatchPhotoPatch(
+                  targets,
+                  () => ({ pickStatus: "picked" }),
+                  `✓ 已批量标精选（${targets.length} 张）`
+                );
+              }}
+              className="rounded-full px-2.5 py-0.5 text-[#22A346] transition hover:bg-[#34C759]/15"
+            >
+              精选
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const targets = photos.filter((p) => selectedIds.has(p.id));
+                applyBatchPhotoPatch(
+                  targets,
+                  () => ({ pickStatus: "rejected" }),
+                  `✕ 已批量标未选（${targets.length} 张）`
+                );
+              }}
+              className="rounded-full px-2.5 py-0.5 text-[#E5484D] transition hover:bg-[#E5484D]/15"
+            >
+              未选
+            </button>
+            <button
+              type="button"
+              onClick={() => setCollectionPickerIds(Array.from(selectedIds))}
+              className="rounded-full px-2.5 py-0.5 text-[#E8A849] transition hover:bg-[var(--hover-bg)]"
+            >
+              放入清单
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowExport(true)}
+              className="rounded-full px-2.5 py-0.5 text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)]"
+            >
+              导出所选
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set(filteredPhotos.map((p) => p.id)))}
+              className="rounded-full px-2.5 py-0.5 text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+            >
+              全选
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="rounded-full px-2.5 py-0.5 text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+            >
+              清空
+            </button>
+          </div>
+        )}
+
+        {!immersive && !gridMode && !editOpen && filteredPhotos.length > 0 && (
           <div
-            className={`absolute top-3 right-3 z-30 flex items-center gap-0.5 rounded-lg border border-white/[0.1] bg-black/55 p-0.5 backdrop-blur-md transition-opacity duration-200 ${
+            className={`absolute top-3 right-3 z-30 flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-black/55 p-0.5 backdrop-blur-md transition-opacity duration-200 ${
               lightsOut ? "opacity-15 hover:opacity-100" : "opacity-60 hover:opacity-100"
             }`}
           >
@@ -2115,7 +2308,7 @@ export default function Workbench({
               type="button"
               onClick={() => setSlideshowOpen(true)}
               title="幻灯机放映 (S)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[#E5E5EA] transition hover:bg-white/[0.14] hover:text-white"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-primary)] transition hover:bg-[var(--active-bg)] hover:text-[var(--text-primary)]"
             >
               <Play className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
@@ -2123,8 +2316,8 @@ export default function Workbench({
               type="button"
               onClick={() => setLightsOut((v) => !v)}
               title={lightsOut ? "关闭熄灯模式 (O)" : "熄灯模式 (O)"}
-              className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-white/[0.14] ${
-                lightsOut ? "bg-white/[0.14] text-[#E8A849]" : "text-[#E5E5EA] hover:text-white"
+              className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-[var(--active-bg)] ${
+                lightsOut ? "bg-[var(--active-bg)] text-[#E8A849]" : "text-[var(--text-primary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Moon className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -2137,20 +2330,20 @@ export default function Workbench({
                 setImmersive(true);
               }}
               title="全屏看图 (F)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[#E5E5EA] transition hover:bg-white/[0.14] hover:text-white"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-primary)] transition hover:bg-[var(--active-bg)] hover:text-[var(--text-primary)]"
             >
               <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
             {!collection && !isTemp && (
               <>
-                <div className="mx-0.5 h-3.5 w-px bg-white/[0.14]" />
+                <div className="mx-0.5 h-3.5 w-px bg-[var(--active-bg)]" />
                 <button
                   type="button"
                   disabled={orientBusy || photos.length === 0}
                   onClick={handleAutoOrientRoll}
                   title="一键离线智能扶正整卷"
-                  className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-white/[0.14] disabled:opacity-40 ${
-                    orientBusy ? "text-[#E8A849]" : "text-[#E5E5EA] hover:text-white"
+                  className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-[var(--active-bg)] disabled:opacity-40 ${
+                    orientBusy ? "text-[#E8A849]" : "text-[var(--text-primary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <Compass
@@ -2166,7 +2359,7 @@ export default function Workbench({
         {immersive && (
           <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
             {activePhoto && (
-              <span className="rounded-full bg-black/65 px-3 py-1 tabular-nums text-[12px] text-[#E5E5EA] backdrop-blur-md">
+              <span className="rounded-full bg-black/65 px-3 py-1 tabular-nums text-[12px] text-[var(--text-primary)] backdrop-blur-md">
                 {activeIndex + 1} / {filteredPhotos.length} ·{" "}
                 {activePhoto.pickStatus === "picked"
                   ? "精选"
@@ -2186,7 +2379,7 @@ export default function Workbench({
         )}
 
         {loading ? (
-          <div className="text-[13px] text-[#8E8E93]">正在加载项目照片...</div>
+          <div className="text-[13px] text-[var(--text-muted)]">正在加载项目照片...</div>
         ) : filteredPhotos.length === 0 ? (
           <div className="flex flex-col items-center gap-3 text-center">
             <p className="text-[14px] text-[var(--text-secondary)]">
@@ -2208,7 +2401,7 @@ export default function Workbench({
                   setMinRating(0);
                   setFolderFilter(null);
                 }}
-                className="rounded-full bg-white/[0.08] px-4 py-1.5 text-[12px] text-[var(--text-primary)] hover:bg-white/[0.14]"
+                className="rounded-full bg-white/[0.08] px-4 py-1.5 text-[12px] text-[var(--text-primary)] hover:bg-[var(--active-bg)]"
               >
                 查看全部 {photos.length} 张
               </button>
@@ -2280,10 +2473,10 @@ export default function Workbench({
                       if (!compareLoupe.active) return;
                       updateComparePointer(e);
                     }}
-                    className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#161619] p-3 transition ${
+                    className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[var(--bg-chrome)] p-3 transition ${
                       isSelected
                         ? "border-[#0A84FF] ring-2 ring-[#0A84FF]/35"
-                        : "border-white/[0.08]"
+                        : "border-[var(--border-subtle)]"
                     }`}
                   >
                     {src ? (
@@ -2333,7 +2526,7 @@ export default function Workbench({
                           }`}
                         >
                           <span
-                            className={`absolute rounded bg-black/65 px-1.5 py-0.5 font-mono text-[9px] text-white/85 backdrop-blur-sm ${
+                            className={`absolute rounded bg-black/65 px-1.5 py-0.5 font-mono text-[11px] text-white/85 backdrop-blur-sm ${
                               isCircle ? "bottom-2 left-1/2 -translate-x-1/2" : "right-1.5 bottom-1.5"
                             }`}
                           >
@@ -2363,7 +2556,7 @@ export default function Workbench({
                           e.stopPropagation();
                           setCompareIds((prev) => prev.filter((id) => id !== p.id));
                         }}
-                        className="absolute top-3 right-3 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-[#A1A1A6] backdrop-blur-md transition hover:bg-[#FF453A] hover:text-white"
+                        className="absolute top-3 right-3 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-[var(--text-secondary)] backdrop-blur-md transition hover:bg-[#FF453A] hover:text-[var(--text-primary)]"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -2380,7 +2573,7 @@ export default function Workbench({
                         className={`rounded-full px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition ${
                           p.pickStatus === "picked"
                             ? "bg-[#30D158] text-black"
-                            : "bg-black/70 text-[#E5E5EA] hover:bg-[#30D158]/80 hover:text-black"
+                            : "bg-black/70 text-[var(--text-primary)] hover:bg-[#30D158]/80 hover:text-black"
                         }`}
                       >
                         精选
@@ -2396,7 +2589,7 @@ export default function Workbench({
                         className={`rounded-full px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition ${
                           p.pickStatus === "rejected"
                             ? "bg-[#FF453A] text-white"
-                            : "bg-black/70 text-[#E5E5EA] hover:bg-[#FF453A]/80"
+                            : "bg-black/70 text-[var(--text-primary)] hover:bg-[#FF453A]/80"
                         }`}
                       >
                         未选
@@ -2461,7 +2654,7 @@ export default function Workbench({
                       </div>
                       <div className="grid h-full w-full flex-1 grid-cols-2 gap-3 overflow-hidden">
                         <div className="relative flex items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 p-3">
-                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white/85 backdrop-blur-sm">
+                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white/85 backdrop-blur-sm">
                             原片 · BEFORE
                           </span>
                           <img
@@ -2473,7 +2666,7 @@ export default function Workbench({
                           />
                         </div>
                         <div className="relative flex items-center justify-center overflow-hidden rounded-xl border border-[#0A84FF]/35 bg-[var(--bg-surface)]/40 p-3">
-                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white backdrop-blur-sm">
+                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white backdrop-blur-sm">
                             调整后 · AFTER
                           </span>
                           <img
@@ -2629,10 +2822,10 @@ export default function Workbench({
                               ↔
                             </div>
                           </div>
-                          <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white/85 backdrop-blur-sm">
+                          <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white/85 backdrop-blur-sm">
                             原片 · BEFORE
                           </div>
-                          <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[10.5px] tracking-wider text-white backdrop-blur-sm">
+                          <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white backdrop-blur-sm">
                             调整后 · AFTER
                           </div>
                         </>
@@ -2657,22 +2850,22 @@ export default function Workbench({
               })()
             ) : activePhoto && previewErrors[activePhoto.id] ? (
               <div className="mx-auto flex max-w-md flex-col items-center gap-2 px-6 text-center">
-                <div className="text-[13px] font-medium text-[#E5E5EA]">
+                <div className="text-[13px] font-medium text-[var(--text-primary)]">
                   无法生成此照片的预览
                 </div>
-                <div className="break-all text-[11.5px] leading-relaxed text-[#8E8E93]">
+                <div className="break-all text-[11.5px] leading-relaxed text-[var(--text-muted)]">
                   {activePhoto.fileName} · {previewErrors[activePhoto.id]}
                 </div>
                 <button
                   type="button"
                   onClick={() => retryPreview(activePhoto.id)}
-                  className="mt-1 rounded-full border border-white/[0.16] bg-white/[0.06] px-3.5 py-1 text-[12px] text-[#E5E5EA] transition hover:bg-white/[0.1]"
+                  className="mt-1 rounded-full border border-white/[0.16] bg-[var(--hover-bg)] px-3.5 py-1 text-[12px] text-[var(--text-primary)] transition hover:bg-white/[0.1]"
                 >
                   重试
                 </button>
               </div>
             ) : (
-              <div className="text-[13px] text-[#8E8E93]">正在高速解码原片预览...</div>
+              <div className="text-[13px] text-[var(--text-muted)]">正在高速解码原片预览...</div>
             )}
 
             {loupeActive && loupePos.visible && activeSrc && loupePos.imgW > 0 && (() => {
@@ -2862,7 +3055,7 @@ export default function Workbench({
                         isCircle ? "bottom-2.5 left-1/2 -translate-x-1/2" : "right-2 bottom-2"
                       }`}
                     >
-                      <span className="rounded-md bg-black/65 px-2 py-0.5 font-mono text-[9.5px] tracking-[0.1em] text-white/80 backdrop-blur-sm">
+                      <span className="rounded-md bg-black/65 px-2 py-0.5 font-mono text-[11px] tracking-[0.1em] text-white/80 backdrop-blur-sm">
                         {loupeZoom.toFixed(1)}×
                       </span>
                     </div>
@@ -2877,14 +3070,14 @@ export default function Workbench({
 
       {!immersive && editOpen && activePhoto && (
         <aside className="flex w-[288px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
-          <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
-            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-white/[0.07] bg-[#0B0B0D] p-0.5 text-[11.5px]">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2.5">
+            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[#0B0B0D] p-0.5 text-[11.5px]">
               <button
                 onClick={() => setEditTab("color")}
                 className={`flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
                   editTab === "color"
                     ? "metal-bevel bg-white/[0.12] text-[#F5F5F7]"
-                    : "text-[#7A7A82] hover:text-[#DFDFE4]"
+                    : "text-[#7A7A82] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <SlidersHorizontal className="h-3 w-3" strokeWidth={1.6} />
@@ -2895,7 +3088,7 @@ export default function Workbench({
                 className={`flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
                   editTab === "geometry"
                     ? "metal-bevel bg-white/[0.12] text-[#F5F5F7]"
-                    : "text-[#7A7A82] hover:text-[#DFDFE4]"
+                    : "text-[#7A7A82] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Crop className="h-3 w-3" strokeWidth={1.6} />
@@ -2907,14 +3100,14 @@ export default function Workbench({
                 onClick={handleUndo}
                 disabled={undoStack.length === 0}
                 title="撤销上一步 (Ctrl+Z)"
-                className="flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.07] bg-white/[0.04] text-[#DFDFE4] transition hover:bg-white/[0.08] disabled:opacity-25"
+                className="flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-white/[0.04] text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)] disabled:opacity-25"
               >
                 <Undo2 className="h-3 w-3" strokeWidth={1.6} />
               </button>
               <button
                 onClick={() => commitPhotoEdit(activePhoto, { ...DEFAULT_PHOTO_EDIT }, 0)}
                 disabled={!isPhotoEdited(activePhoto.rotation, activeEdit)}
-                className="rounded-md border border-white/[0.07] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[#E8A849] transition hover:bg-white/[0.08] disabled:opacity-30"
+                className="rounded-md border border-[var(--border-subtle)] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[#E8A849] transition hover:bg-[var(--hover-bg)] disabled:opacity-30"
               >
                 复原
               </button>
@@ -2933,7 +3126,7 @@ export default function Workbench({
                     disabled={autoBusy}
                     title="自动分析曝光与白平衡，生成可撤销的基础优化参数（不改变胶片质感）"
                     onClick={() => handleAutoEnhance(activePhoto)}
-                    className="metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1C1C21] text-[11.5px] font-medium text-[#ECECEF] transition hover:bg-[#25252B] hover:text-white disabled:opacity-45"
+                    className="metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11.5px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-45"
                   >
                     <ApertureAutoIcon className="h-3.5 w-3.5 text-[#E8A849]" />
                     {autoBusy ? "分析中..." : "一键自动优化"}
@@ -2951,7 +3144,7 @@ export default function Workbench({
                     className={`metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border text-[11.5px] font-medium transition ${
                       activeEdit.invert
                         ? "border-[#0A84FF]/70 bg-[#0A84FF]/20 text-[#64B5FF]"
-                        : "border-white/[0.1] bg-[#1C1C21] text-[#ECECEF] hover:bg-[#25252B] hover:text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <Contrast className="h-3.5 w-3.5" />
@@ -2965,8 +3158,8 @@ export default function Workbench({
                   </div>
                 )}
 
-                <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
-                  <div className="text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
+                <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+                  <div className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
                     白平衡
                   </div>
                   <ProSlider
@@ -2991,8 +3184,8 @@ export default function Workbench({
                   />
                 </div>
 
-                <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
-                  <div className="text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
+                <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+                  <div className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
                     光影与色彩
                   </div>
                   <ProSlider
@@ -3044,8 +3237,8 @@ export default function Workbench({
                 </div>
 
                 {!collection && (
-                  <div className="space-y-2 border-t border-white/[0.06] pt-3">
-                    <div className="text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
+                  <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+                    <div className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
                       批量同步到当前项目（含反相，保留各自裁剪）
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -3054,7 +3247,7 @@ export default function Workbench({
                         disabled={counts.picked === 0}
                         title="将当前调色参数同步给已标记精选的照片"
                         onClick={() => handleSyncColorToRoll("picked")}
-                        className="metal-bevel rounded-lg border border-white/[0.08] bg-[#1C1C21] py-1.5 text-[11.5px] font-medium text-[#DFDFE4] transition hover:bg-[#25252B] disabled:opacity-30"
+                        className="metal-bevel rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] disabled:opacity-30"
                       >
                         精选片 ({counts.picked})
                       </button>
@@ -3062,7 +3255,7 @@ export default function Workbench({
                         type="button"
                         title="将当前调色参数同步给项目内全部照片"
                         onClick={() => handleSyncColorToRoll("all")}
-                        className="metal-bevel rounded-lg border border-white/[0.08] bg-[#1C1C21] py-1.5 text-[11.5px] font-medium text-[#DFDFE4] transition hover:bg-[#25252B]"
+                        className="metal-bevel rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
                       >
                         全部 ({counts.all})
                       </button>
@@ -3078,9 +3271,9 @@ export default function Workbench({
                 disabled={orientBusy || photos.length === 0}
                 onClick={handleAutoOrientRoll}
                 title="批量识别躺倒/倒置照片并自动转正（离线模型，可随时撤销）"
-                className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1C1C21]/70 text-[11px] font-medium text-[#A1A1A6] transition hover:bg-[#25252B] hover:text-[#DFDFE4] disabled:opacity-45"
+                className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-45"
               >
-                <Compass className={`h-3 w-3 ${orientBusy ? "animate-spin" : "text-[#8E8E93]"}`} />
+                <Compass className={`h-3 w-3 ${orientBusy ? "animate-spin" : "text-[var(--text-muted)]"}`} />
                 {orientProgress
                   ? `离线智能扶正中 ${orientProgress.done}/${orientProgress.total}`
                   : orientBusy
@@ -3089,7 +3282,7 @@ export default function Workbench({
               </button>
             )}
             <div>
-              <div className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
+              <div className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
                 旋转与翻转
               </div>
               <div className="grid grid-cols-4 gap-1.5">
@@ -3098,7 +3291,7 @@ export default function Workbench({
                     commitPhotoEdit(activePhoto, activeEdit, activePhoto.rotation - 90)
                   }
                   title="左转 90° (L)"
-                  className="metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#1C1C21] py-2 text-[11px] text-[#DFDFE4] transition hover:bg-[#25252B]"
+                  className="metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 text-[11px] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
                   左转
@@ -3108,7 +3301,7 @@ export default function Workbench({
                     commitPhotoEdit(activePhoto, activeEdit, activePhoto.rotation + 90)
                   }
                   title="右转 90° (R)"
-                  className="metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#1C1C21] py-2 text-[11px] text-[#DFDFE4] transition hover:bg-[#25252B]"
+                  className="metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 text-[11px] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
                 >
                   <RotateCw className="h-3.5 w-3.5" strokeWidth={1.5} />
                   右转
@@ -3120,8 +3313,8 @@ export default function Workbench({
                   title="水平翻转"
                   className={`metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition ${
                     activeEdit.flipH
-                      ? "border-white/[0.28] bg-white/[0.14] text-white"
-                      : "border-white/[0.08] bg-[#1C1C21] text-[#DFDFE4] hover:bg-[#25252B]"
+                      ? "border-[var(--border-strong)] bg-[var(--active-bg)] text-white"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                   }`}
                 >
                   <FlipHorizontal2 className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -3134,8 +3327,8 @@ export default function Workbench({
                   title="垂直翻转"
                   className={`metal-bevel flex flex-col items-center justify-center gap-1 rounded-lg border py-2 text-[11px] transition ${
                     activeEdit.flipV
-                      ? "border-white/[0.28] bg-white/[0.14] text-white"
-                      : "border-white/[0.08] bg-[#1C1C21] text-[#DFDFE4] hover:bg-[#25252B]"
+                      ? "border-[var(--border-strong)] bg-[var(--active-bg)] text-white"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                   }`}
                 >
                   <FlipVertical2 className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -3144,7 +3337,7 @@ export default function Workbench({
               </div>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-3">
+            <div className="border-t border-[var(--border-subtle)] pt-3">
               <ProSlider
                 label="拉直角度"
                 value={activeEdit.straighten}
@@ -3157,8 +3350,8 @@ export default function Workbench({
               />
             </div>
 
-            <div className="border-t border-white/[0.06] pt-3">
-              <div className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[#8E8E93] uppercase">
+            <div className="border-t border-[var(--border-subtle)] pt-3">
+              <div className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
                 裁剪比例
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -3171,7 +3364,7 @@ export default function Workbench({
                       className={`rounded-lg border px-2.5 py-1.5 text-left text-[12px] font-medium transition ${
                         active
                           ? "metal-bevel border-white/[0.26] bg-white/[0.13] text-white"
-                          : "border-white/[0.07] bg-[#1C1C21]/70 text-[#9A9AA2] hover:bg-[#25252B] hover:text-[#ECECEF]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {preset.label}
@@ -3179,7 +3372,7 @@ export default function Workbench({
                   );
                 })}
               </div>
-              <p className="mt-3 text-[11.5px] leading-relaxed text-[#8E8E93]">
+              <p className="mt-3 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
                 拖动照片上的白框四角或内部即可重新构图；双击任意滑块名称或数值可单项归零。
               </p>
             </div>
@@ -3189,10 +3382,10 @@ export default function Workbench({
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--bg-chrome)] to-transparent" />
           </div>
 
-          <div className="border-t border-white/[0.06] p-3">
+          <div className="border-t border-[var(--border-subtle)] p-3">
             <button
               onClick={() => setEditOpen(false)}
-              className="metal-bevel h-8 w-full rounded-lg border border-white/[0.1] bg-[#1C1C21] text-[12px] font-medium text-[#ECECEF] transition hover:bg-[#25252B]"
+              className="metal-bevel h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
             >
               完成编辑 (E)
             </button>
@@ -3208,12 +3401,15 @@ export default function Workbench({
           }`}
         >
           <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[var(--text-muted)]">
-            <span
-              title={activePhoto.fileName}
-              className="max-w-[140px] truncate font-mono text-[var(--text-secondary)] xl:max-w-[190px]"
+            <button
+              type="button"
+              onClick={() => invoke("reveal_in_explorer", { path: activePhoto.filePath }).catch(() => {})}
+              title={`在资源管理器中定位原片：${activePhoto.filePath}`}
+              className="flex max-w-[160px] items-center gap-1 truncate rounded px-1 py-0.5 font-mono text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] xl:max-w-[220px]"
             >
-              {activePhoto.fileName}
-            </span>
+              <FolderOpen className="h-3 w-3 shrink-0 opacity-70" />
+              <span className="truncate">{activePhoto.fileName}</span>
+            </button>
             <span className="hidden shrink-0 xl:inline">·</span>
             <span className="hidden shrink-0 xl:inline">{activePhoto.fileExt}</span>
             <span className="hidden shrink-0 xl:inline">·</span>
@@ -3222,61 +3418,79 @@ export default function Workbench({
             </span>
           </div>
 
-          <div className="flex items-center justify-center gap-1">
+          <div className="flex shrink-0 items-center justify-center gap-1 whitespace-nowrap">
             <button
               title={activePhoto.pickStatus === "picked" ? "取消精选（P）" : "标记为精选（P）"}
-              onClick={() =>
-                applyPhotoPatch(activePhoto, {
-                  pickStatus: activePhoto.pickStatus === "picked" ? "unflagged" : "picked",
-                })
-              }
-              className={`flex h-6 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition ${
+              onClick={() => {
+                const targets = getBatchTargets(activePhoto);
+                const nextPick = activePhoto.pickStatus === "picked" ? "unflagged" : "picked";
+                applyBatchPhotoPatch(
+                  targets,
+                  () => ({ pickStatus: nextPick }),
+                  nextPick === "picked"
+                    ? `✓ 已批量标精选（${targets.length} 张）`
+                    : `已批量转为待选（${targets.length} 张）`
+                );
+              }}
+              className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium transition xl:px-2.5 ${
                 activePhoto.pickStatus === "picked"
                   ? "bg-[#34C759]/20 text-[#22A346]"
                   : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
               }`}
             >
               <FlagPickIcon
-                className="h-3.5 w-3.5"
+                className="h-3.5 w-3.5 shrink-0"
                 filled={activePhoto.pickStatus === "picked"}
               />
               精选
-              <span className="font-mono text-[10px] opacity-60">P</span>
+              <span className="hidden font-mono text-[11px] opacity-60 xl:inline">P</span>
             </button>
             <button
               title={activePhoto.pickStatus === "rejected" ? "取消未选（X）" : "标记为未选（X）"}
-              onClick={() =>
-                applyPhotoPatch(activePhoto, {
-                  pickStatus: activePhoto.pickStatus === "rejected" ? "unflagged" : "rejected",
-                })
-              }
-              className={`flex h-6 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition ${
+              onClick={() => {
+                const targets = getBatchTargets(activePhoto);
+                const nextPick = activePhoto.pickStatus === "rejected" ? "unflagged" : "rejected";
+                applyBatchPhotoPatch(
+                  targets,
+                  () => ({ pickStatus: nextPick }),
+                  nextPick === "rejected"
+                    ? `✕ 已批量标未选（${targets.length} 张）`
+                    : `已批量转为待选（${targets.length} 张）`
+                );
+              }}
+              className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium transition xl:px-2.5 ${
                 activePhoto.pickStatus === "rejected"
                   ? "bg-[#E5484D]/20 text-[#E5484D]"
                   : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
               }`}
             >
               <FlagRejectIcon
-                className="h-3.5 w-3.5"
+                className="h-3.5 w-3.5 shrink-0"
                 filled={activePhoto.pickStatus === "rejected"}
               />
               未选
-              <span className="font-mono text-[10px] opacity-60">X</span>
+              <span className="hidden font-mono text-[11px] opacity-60 xl:inline">X</span>
             </button>
 
-            <div className="mx-1.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+            <div className="mx-1 h-3.5 w-px shrink-0 bg-[var(--border-subtle)] xl:mx-1.5" />
 
-            <div className="flex items-center gap-0.5">
+            <div className="flex shrink-0 items-center gap-0.5">
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
                   key={star}
                   title={`打 ${star} 星（再点清除）`}
                   aria-label={`打 ${star} 星`}
-                  onClick={() =>
-                    applyPhotoPatch(activePhoto, {
-                      rating: activePhoto.rating === star ? 0 : star,
-                    })
-                  }
+                  onClick={() => {
+                    const targets = getBatchTargets(activePhoto);
+                    const nextRating = activePhoto.rating === star ? 0 : star;
+                    applyBatchPhotoPatch(
+                      targets,
+                      () => ({ rating: nextRating }),
+                      nextRating > 0
+                        ? `已批量打 ${nextRating}★（${targets.length} 张）`
+                        : `已批量清除星级（${targets.length} 张）`
+                    );
+                  }}
                   className="p-0.5 transition hover:scale-110"
                 >
                   <Star
@@ -3291,24 +3505,38 @@ export default function Workbench({
               ))}
             </div>
 
-            <div className="mx-1.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+            <div className="mx-1 h-3.5 w-px shrink-0 bg-[var(--border-subtle)] xl:mx-1.5" />
 
             <button
-              onClick={() => applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation - 90 })}
+              onClick={() => {
+                const targets = getBatchTargets(activePhoto);
+                applyBatchPhotoPatch(
+                  targets,
+                  (p) => ({ rotation: p.rotation - 90 }),
+                  `已批量逆时针旋转（${targets.length} 张）`
+                );
+              }}
               title="逆时针旋转 90° (L)"
-              className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              className="shrink-0 rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
             <button
-              onClick={() => applyPhotoPatch(activePhoto, { rotation: activePhoto.rotation + 90 })}
+              onClick={() => {
+                const targets = getBatchTargets(activePhoto);
+                applyBatchPhotoPatch(
+                  targets,
+                  (p) => ({ rotation: p.rotation + 90 }),
+                  `已批量顺时针旋转（${targets.length} 张）`
+                );
+              }}
               title="顺时针旋转 90° (R)"
-              className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              className="shrink-0 rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               <RotateCw className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
 
-            <div className="mx-1.5 h-3.5 w-px bg-[var(--border-subtle)]" />
+            <div className="mx-1 h-3.5 w-px shrink-0 bg-[var(--border-subtle)] xl:mx-1.5" />
 
             <button
               type="button"
@@ -3322,10 +3550,10 @@ export default function Workbench({
                   selectedIds.size > 0 ? Array.from(selectedIds) : [activePhoto.id];
                 setCollectionPickerIds(ids);
               }}
-              className="flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
+              className="flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11.5px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
             >
-              <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span className="inline">放入清单</span>
+              <FolderPlus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span className="hidden xl:inline">放入清单</span>
             </button>
 
             {collection && (
@@ -3378,47 +3606,51 @@ export default function Workbench({
             </button>
           </div>
 
-          <div className="flex shrink-0 items-center justify-end gap-1.5 text-[11px] text-[var(--text-muted)]">
+          <div className="flex min-w-0 shrink-0 items-center justify-end gap-1.5 whitespace-nowrap text-[11px] text-[var(--text-muted)]">
             {gridMode ? (
               <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline">
                 双击任意帧进入单图 · G 退出印样
               </span>
             ) : (
               <>
-                <button
-                  type="button"
-                  title="原图前后对比：拉帘分屏 / 左右双图（快捷键 Y）"
-                  onClick={() => {
-                    setCompareMode(false);
-                    setSplitCompare((prev) => (prev === "off" ? "curtain" : "off"));
-                  }}
-                  className={`flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${
-                    splitCompare !== "off"
-                      ? "border-[#0A84FF]/60 bg-[#0A84FF]/18 text-[#64B5FF]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <SplitSquareHorizontal className="h-3 w-3" />
-                  <span className="hidden xl:inline">原图对比 Y</span>
-                </button>
-                {splitCompare === "off" && isPhotoEdited(activePhoto.rotation, activeEdit) && (
-                  <button
-                    type="button"
-                    title="按住对比未编辑原片（快捷键 \）"
-                    onPointerDown={() => setShowBefore(true)}
-                    onPointerUp={() => setShowBefore(false)}
-                    onPointerLeave={() => setShowBefore(false)}
-                    className={`flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition ${
-                      showBefore
-                        ? "border-[#E8A849]/60 bg-[#E8A849]/15 text-[#E8A849]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <Eye className="h-3 w-3" />
-                    <span className="hidden xl:inline">原片 \</span>
-                  </button>
+                {!compareMode && (
+                  <>
+                    <button
+                      type="button"
+                      title="原图前后对比：拉帘分屏 / 左右双图（快捷键 Y）"
+                      onClick={() => {
+                        setCompareMode(false);
+                        setSplitCompare((prev) => (prev === "off" ? "curtain" : "off"));
+                      }}
+                      className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] transition ${
+                        splitCompare !== "off"
+                          ? "border-[#0A84FF]/60 bg-[#0A84FF]/18 text-[#64B5FF]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <SplitSquareHorizontal className="h-3 w-3 shrink-0" />
+                      <span className="hidden xl:inline">原图对比 Y</span>
+                    </button>
+                    {splitCompare === "off" && isPhotoEdited(activePhoto.rotation, activeEdit) && (
+                      <button
+                        type="button"
+                        title="按住对比未编辑原片（快捷键 \）"
+                        onPointerDown={() => setShowBefore(true)}
+                        onPointerUp={() => setShowBefore(false)}
+                        onPointerLeave={() => setShowBefore(false)}
+                        className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] transition ${
+                          showBefore
+                            ? "border-[#E8A849]/60 bg-[#E8A849]/15 text-[#E8A849]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <Eye className="h-3 w-3 shrink-0" />
+                        <span className="hidden xl:inline">原片 \</span>
+                      </button>
+                    )}
+                  </>
                 )}
-                <div className="flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+                <div className="flex shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
                   <button
                     type="button"
                     title="方形放大镜"
@@ -3428,14 +3660,14 @@ export default function Workbench({
                         localStorage.setItem("flimini.loupeShape", "square");
                       } catch {}
                     }}
-                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[11px] transition ${
+                    className={`flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] transition ${
                       loupeShape === "square"
                         ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <span className="h-2.5 w-2.5 rounded-[2px] border border-current" />
-                    方镜
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-current" />
+                    <span className="hidden lg:inline">方镜</span>
                   </button>
                   <button
                     type="button"
@@ -3446,14 +3678,14 @@ export default function Workbench({
                         localStorage.setItem("flimini.loupeShape", "circle");
                       } catch {}
                     }}
-                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[11px] transition ${
+                    className={`flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] transition ${
                       loupeShape === "circle"
                         ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <span className="h-2.5 w-2.5 rounded-full border border-current" />
-                    圆镜
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-current" />
+                    <span className="hidden lg:inline">圆镜</span>
                   </button>
                 </div>
               </>
@@ -3513,7 +3745,7 @@ export default function Workbench({
               >
                 <Command className="h-2.5 w-2.5" />
                 <span>命令</span>
-                <kbd className="font-mono text-[10.5px] opacity-75">Ctrl+K</kbd>
+                <kbd className="font-mono text-[11px] opacity-75">Ctrl+K</kbd>
               </button>
             )}
           </div>
@@ -3530,7 +3762,7 @@ export default function Workbench({
                   ? "border-[#FF453A]/45 bg-[#2A1416]/90 text-[#FF6961]"
                   : cullHud.tone === "star"
                     ? "border-[#E8A849]/45 bg-[#261E10]/90 text-[#E8A849]"
-                    : "border-white/15 bg-[#1C1C20]/90 text-[#E5E5EA]"
+                    : "border-white/15 bg-[#1C1C20]/90 text-[var(--text-primary)]"
             }`}
           >
             {cullHud.text}
@@ -3579,7 +3811,7 @@ export default function Workbench({
           <button
             type="button"
             onClick={() => setCullDoneBanner(false)}
-            className="rounded-full p-0.5 text-[#8E8E93] hover:text-white"
+            className="rounded-full p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -3715,13 +3947,13 @@ export default function Workbench({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-2xl border border-white/[0.12] bg-[#1E1E22]/95 p-6 shadow-2xl backdrop-blur-xl"
+            className="w-full max-w-2xl rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-6 shadow-2xl backdrop-blur-xl"
           >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-[15px] font-semibold">快捷键说明</h3>
               <button
                 onClick={() => setShowShortcuts(false)}
-                className="rounded-full p-1 text-[#8E8E93] hover:bg-white/[0.08] hover:text-white"
+                className="rounded-full p-1 text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3737,8 +3969,8 @@ export default function Workbench({
                       key={s.key}
                       className="flex items-center justify-between gap-2 border-b border-white/[0.05] pb-1.5 text-[12px] last:border-0"
                     >
-                      <span className="text-[#A1A1A6]">{s.desc}</span>
-                      <kbd className="shrink-0 rounded-md border border-white/[0.12] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-[#F5F5F7]">
+                      <span className="text-[var(--text-secondary)]">{s.desc}</span>
+                      <kbd className="shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--hover-bg)] px-1.5 py-0.5 font-mono text-[11px] text-[#F5F5F7]">
                         {s.key}
                       </kbd>
                     </div>

@@ -322,7 +322,7 @@ export default function SlideshowOverlay({
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="h-2 w-2 rounded-full bg-[#E8A849] shadow-[0_0_8px_#E8A849]" />
             <span className="truncate text-[13px] font-semibold text-[#F2F0EC]">{title}</span>
-            <span className="rounded border border-white/[0.1] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-[#E8A849]">
+            <span className="rounded border border-white/[0.1] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#E8A849]">
               SLIDE {String(index + 1).padStart(2, "0")} / {String(photos.length).padStart(2, "0")}
             </span>
           </div>
@@ -534,7 +534,7 @@ export default function SlideshowOverlay({
 
       {!osFullscreen && (
         <div className="relative shrink-0 border-t border-white/[0.08] bg-[#0E0E11]/95 px-4 pt-5 pb-3">
-          <div className="pointer-events-none absolute top-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 text-[10px] tracking-[0.14em] text-[#8E8E93] uppercase">
+          <div className="pointer-events-none absolute top-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 text-[11px] tracking-[0.14em] text-[#8E8E93] uppercase">
             <span className="h-1.5 w-1.5 rounded-full bg-[#E8A849]" />
             片门过片槽 · 点击任意幻灯片送入片门
           </div>

@@ -52,7 +52,7 @@ const ThumbCard = React.memo(function ThumbCard({
       }`}
     >
       <div className="mb-1 flex items-center justify-between px-0.5">
-        <span className="font-mono tabular-nums text-[9.5px] tracking-wider text-[#E8A849]/85">
+        <span className="font-mono tabular-nums text-[11px] tracking-wider text-[#E8A849]/85">
           {String(photo.frameIndex).padStart(2, "0")}
         </span>
         <div className="flex items-center gap-1">
@@ -78,7 +78,7 @@ const ThumbCard = React.memo(function ThumbCard({
             className="h-full w-full object-cover opacity-100"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-[#5C5C64]">
+          <div className="flex h-full w-full items-center justify-center font-mono text-[11px] text-[#5C5C64]">
             #{photo.frameIndex}
           </div>
         )}
@@ -98,7 +98,7 @@ const ThumbCard = React.memo(function ThumbCard({
         </span>
 
         {photo.rating > 0 && (
-          <span className="absolute right-1 bottom-1 rounded bg-black/75 px-1 font-mono tabular-nums text-[9px] text-[#E8A849]">
+          <span className="absolute right-1 bottom-1 rounded bg-black/75 px-1 font-mono tabular-nums text-[11px] text-[#E8A849]">
             ★{photo.rating}
           </span>
         )}

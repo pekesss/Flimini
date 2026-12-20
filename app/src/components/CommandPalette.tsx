@@ -74,10 +74,10 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[540px] overflow-hidden rounded-xl border border-white/[0.14] bg-[#1C1C20]/96 shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-xl"
+        className="w-full max-w-[540px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[#1C1C20]/96 shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-xl"
       >
-        <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-3.5 py-2.5">
-          <Search className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+        <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-3.5 py-2.5">
+          <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
           <input
             ref={inputRef}
             type="text"
@@ -86,14 +86,14 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
             placeholder="输入命令、项目名、清单或功能（如：A4 排版 / 扶正 / 印样 / 幻灯片）..."
             className="w-full bg-transparent text-[13px] text-[#F5F5F7] placeholder-[#6E6E76] outline-none"
           />
-          <kbd className="shrink-0 rounded border border-white/[0.12] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#8E8E93]">
+          <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--hover-bg)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-muted)]">
             ESC
           </kbd>
         </div>
 
         <div className="max-h-[360px] overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-[12px] text-[#8E8E93]">
+            <div className="py-8 text-center text-[12px] text-[var(--text-muted)]">
               没有匹配的命令或项目
             </div>
           ) : (
@@ -113,16 +113,16 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 text-[10px] font-medium text-[#A1A1A6]">
+                    <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
                       {cmd.group}
                     </span>
                     <span className="truncate text-[12.5px] font-medium">{cmd.label}</span>
                     {cmd.detail && (
-                      <span className="truncate text-[11px] text-[#8E8E93]">{cmd.detail}</span>
+                      <span className="truncate text-[11px] text-[var(--text-muted)]">{cmd.detail}</span>
                     )}
                   </div>
                   {cmd.shortcut && (
-                    <kbd className="shrink-0 rounded border border-white/[0.12] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#A1A1A6]">
+                    <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--hover-bg)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
                       {cmd.shortcut}
                     </kbd>
                   )}

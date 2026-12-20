@@ -2454,9 +2454,244 @@ fn delete_roll(state: State<AppDb>, roll_id: String) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MissingFolderInfo {
+    folder_path: String,
+    missing_count: usize,
+    total_count: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RelocateFolderResult {
+    updated_count: usize,
+    still_missing: usize,
+}
+
+fn normalize_dir_key(path: &str) -> String {
+    let trimmed = path.replace('\\', "/").trim_end_matches('/').to_string();
+    #[cfg(target_os = "windows")]
+    {
+        trimmed.to_ascii_lowercase()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        trimmed
+    }
+}
+
+#[tauri::command]
+fn check_roll_missing_folders(
+    db: State<'_, AppDb>,
+    roll_id: String,
+) -> Result<Vec<MissingFolderInfo>, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare("SELECT file_path FROM photos WHERE roll_id = ?1")
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map(params![roll_id], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+
+    let mut groups: std::collections::BTreeMap<String, (String, usize, usize)> =
+        std::collections::BTreeMap::new();
+
+    for r in rows {
+        let fp = r.map_err(|e| e.to_string())?;
+        let p = Path::new(&fp);
+        let parent_str = match p.parent() {
+            Some(dir) => dir.to_string_lossy().to_string(),
+            None => continue,
+        };
+        let key = normalize_dir_key(&parent_str);
+        let missing = if p.exists() { 0 } else { 1 };
+        let entry = groups.entry(key).or_insert((parent_str, 0, 0));
+        entry.1 += missing;
+        entry.2 += 1;
+    }
+
+    let mut result: Vec<MissingFolderInfo> = groups
+        .into_values()
+        .filter(|(_, missing_count, _)| *missing_count > 0)
+        .map(|(folder_path, missing_count, total_count)| MissingFolderInfo {
+            folder_path,
+            missing_count,
+            total_count,
+        })
+        .collect();
+    result.sort_by(|a, b| a.folder_path.to_lowercase().cmp(&b.folder_path.to_lowercase()));
+    Ok(result)
+}
+
+#[tauri::command]
+fn relocate_roll_folder(
+    db: State<'_, AppDb>,
+    roll_id: String,
+    old_folder: String,
+    new_folder: String,
+) -> Result<RelocateFolderResult, String> {
+    let new_dir = Path::new(&new_folder);
+    if !new_dir.exists() || !new_dir.is_dir() {
+        return Err("所选新位置不存在或不是文件夹".to_string());
+    }
+
+    let old_key = normalize_dir_key(&old_folder);
+    let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+    let roll_folder: Option<String> = tx
+        .query_row(
+            "SELECT folder_path FROM rolls WHERE id = ?1",
+            params![roll_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+
+    if let Some(rf) = roll_folder {
+        if normalize_dir_key(&rf) == old_key {
+            tx.execute(
+                "UPDATE rolls SET folder_path = ?1, updated_at = ?2 WHERE id = ?3",
+                params![new_folder, Utc::now().to_rfc3339(), roll_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    let photo_rows: Vec<(String, String, String)> = {
+        let mut stmt = tx
+            .prepare("SELECT id, file_path, file_name FROM photos WHERE roll_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let mapped = stmt
+            .query_map(params![roll_id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(|e| e.to_string())?;
+        mapped.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+    };
+
+    let mut updated_count = 0usize;
+    let mut still_missing = 0usize;
+
+    for (photo_id, file_path, file_name) in photo_rows {
+        let parent_str = match Path::new(&file_path).parent() {
+            Some(dir) => dir.to_string_lossy().to_string(),
+            None => continue,
+        };
+        if normalize_dir_key(&parent_str) != old_key {
+            continue;
+        }
+        let candidate = new_dir.join(&file_name);
+        if candidate.exists() {
+            let new_path = candidate.to_string_lossy().to_string();
+            tx.execute(
+                "UPDATE photos SET file_path = ?1 WHERE id = ?2",
+                params![new_path, photo_id],
+            )
+            .map_err(|e| e.to_string())?;
+            updated_count += 1;
+        } else {
+            still_missing += 1;
+        }
+    }
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(RelocateFolderResult {
+        updated_count,
+        still_missing,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DroppedPathsResult {
+    folders: Vec<String>,
+    images: Vec<String>,
+}
+
+#[tauri::command]
+fn classify_dropped_paths(paths: Vec<String>) -> DroppedPathsResult {
+    let mut folders = Vec::new();
+    let mut images = Vec::new();
+
+    for raw in paths {
+        let p = PathBuf::from(&raw);
+        if p.is_dir() {
+            folders.push(raw);
+        } else if p.is_file() {
+            if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
+                if library::is_supported_ext(&ext.to_ascii_uppercase()) {
+                    images.push(raw);
+                }
+            }
+        }
+    }
+
+    DroppedPathsResult { folders, images }
+}
+
+#[tauri::command]
+fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    if !target.exists() {
+        return Err(format!("路径不存在：{path}"));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let win_path = path.replace('/', "\\");
+        let mut cmd = std::process::Command::new("explorer");
+        if target.is_file() {
+            cmd.arg("/select,").arg(&win_path);
+        } else {
+            cmd.arg(&win_path);
+        }
+        cmd.spawn()
+            .map_err(|e| format!("打开资源管理器失败：{e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = std::process::Command::new("open");
+        if target.is_file() {
+            cmd.arg("-R").arg(&target);
+        } else {
+            cmd.arg(&target);
+        }
+        cmd.spawn().map_err(|e| format!("打开访达失败：{e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let open_target = if target.is_file() {
+            target.parent().unwrap_or(&target)
+        } else {
+            &target
+        };
+        std::process::Command::new("xdg-open")
+            .arg(open_target)
+            .spawn()
+            .map_err(|e| format!("打开文件管理器失败：{e}"))?;
+        return Ok(());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let app_data_dir = app
@@ -2512,7 +2747,11 @@ pub fn run() {
             export_paper_layout,
             quick_sort_photos,
             update_roll_meta,
-            delete_roll
+            delete_roll,
+            classify_dropped_paths,
+            reveal_in_explorer,
+            check_roll_missing_folders,
+            relocate_roll_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Flimini");

@@ -152,14 +152,14 @@ export default function ContactSheetExportModal({
       }`}
     >
       <div
-        className={`flex flex-col overflow-hidden border border-white/[0.12] bg-[#1C1C20] shadow-2xl transition-all duration-150 ${
+        className={`flex flex-col overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl transition-all duration-150 ${
           maximized ? "h-full w-full rounded-xl" : "h-[680px] w-full max-w-5xl rounded-2xl"
         }`}
       >
-        <div className="flex h-13 shrink-0 items-center justify-between border-b border-white/[0.08] px-6">
+        <div className="flex h-13 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-6">
           <div className="flex items-center gap-2.5">
             <LayoutGrid className="h-4 w-4 text-[#E8A849]" />
-            <h2 className="text-[15px] font-semibold text-[#F5F5F7]">
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
               导出整卷接触印样大图（{photos.length} 帧 → {buckets.length} 行）
             </h2>
           </div>
@@ -168,7 +168,7 @@ export default function ContactSheetExportModal({
               type="button"
               onClick={() => setMaximized((m) => !m)}
               title={maximized ? "还原大小" : "最大化预览"}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
@@ -176,7 +176,7 @@ export default function ContactSheetExportModal({
               type="button"
               onClick={onClose}
               disabled={exporting}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <X className="h-4 w-4" />
             </button>
@@ -190,7 +190,7 @@ export default function ContactSheetExportModal({
               backgroundImage: "radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)",
               backgroundSize: "16px 16px",
             }}
-            className="flex w-[60%] items-center justify-center overflow-auto border-r border-white/[0.08] p-6"
+            className="flex w-[60%] items-center justify-center overflow-auto border-r border-[var(--border-subtle)] p-6"
           >
             <div
               style={{ backgroundColor: paperColor }}
@@ -411,7 +411,7 @@ export default function ContactSheetExportModal({
           <div className="flex w-[40%] flex-col justify-between overflow-y-auto p-5">
             <div className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-[12px] font-medium text-[#8E8E93]">
+                <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-muted)]">
                   行列排布方式
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -421,11 +421,11 @@ export default function ContactSheetExportModal({
                     className={`rounded-xl border px-3 py-2 text-left transition ${
                       layoutMode === "auto_5rows"
                         ? "border-[#0A84FF] bg-[#0A84FF]/16 text-white"
-                        : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                     }`}
                   >
                     <div className="text-[12px] font-medium">智能 5 行均衡</div>
-                    <div className="mt-0.5 text-[10px] opacity-75">
+                    <div className="mt-0.5 text-[11px] opacity-75">
                       前排略多（如 {buckets.join("+")}）
                     </div>
                   </button>
@@ -435,11 +435,11 @@ export default function ContactSheetExportModal({
                     className={`rounded-xl border px-3 py-2 text-left transition ${
                       layoutMode === "fixed"
                         ? "border-[#0A84FF] bg-[#0A84FF]/16 text-white"
-                        : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                     }`}
                   >
                     <div className="text-[12px] font-medium">固定每行列数</div>
-                    <div className="mt-0.5 text-[10px] opacity-75">自定义每行 5～8 张</div>
+                    <div className="mt-0.5 text-[11px] opacity-75">自定义每行 5～8 张</div>
                   </button>
                 </div>
 
@@ -453,7 +453,7 @@ export default function ContactSheetExportModal({
                         className={`flex-1 rounded-lg border py-1 text-[11.5px] font-medium tabular-nums transition ${
                           columns === c
                             ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                            : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {c} 列
@@ -464,7 +464,7 @@ export default function ContactSheetExportModal({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[12px] font-medium text-[#8E8E93]">
+                <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-muted)]">
                   印样纸底色
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -476,7 +476,7 @@ export default function ContactSheetExportModal({
                       className={`flex items-center justify-center gap-1.5 rounded-xl border py-1.5 text-[11.5px] transition ${
                         paperColor === t.hex
                           ? "border-[#0A84FF] bg-[#0A84FF]/16 text-white"
-                          : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                       }`}
                     >
                       <span
@@ -490,7 +490,7 @@ export default function ContactSheetExportModal({
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#E5E5EA]">
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[var(--text-primary)]">
                   <input
                     type="checkbox"
                     checked={showHeader}
@@ -499,7 +499,7 @@ export default function ContactSheetExportModal({
                   />
                   顶部卷标
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#E5E5EA]">
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[var(--text-primary)]">
                   <input
                     type="checkbox"
                     checked={showFrameNumbers}
@@ -510,7 +510,7 @@ export default function ContactSheetExportModal({
                 </label>
                 <label
                   title="还原真实 135 底片物理形态：竖拍构图平躺铺满 3:2 胶片窗，无黑边"
-                  className="flex cursor-pointer items-center gap-2 text-[12px] text-[#E5E5EA]"
+                  className="flex cursor-pointer items-center gap-2 text-[12px] text-[var(--text-primary)]"
                 >
                   <input
                     type="checkbox"
@@ -520,7 +520,7 @@ export default function ContactSheetExportModal({
                   />
                   真实底片横排（竖图平躺）
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#E5E5EA]">
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[var(--text-primary)]">
                   <input
                     type="checkbox"
                     checked={showLeaderAndCanister}
@@ -533,7 +533,7 @@ export default function ContactSheetExportModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[12px] text-[#8E8E93]">成图宽度</label>
+                  <label className="mb-1 block text-[12px] text-[var(--text-muted)]">成图宽度</label>
                   <div className="grid grid-cols-2 gap-1">
                     {[
                       { w: 2560, label: "2.5K" },
@@ -546,7 +546,7 @@ export default function ContactSheetExportModal({
                         className={`rounded-lg border py-1.5 text-[11.5px] font-medium transition ${
                           canvasWidth === opt.w
                             ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                            : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {opt.label}
@@ -555,7 +555,7 @@ export default function ContactSheetExportModal({
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[12px] text-[#8E8E93]">格式</label>
+                  <label className="mb-1 block text-[12px] text-[var(--text-muted)]">格式</label>
                   <div className="grid grid-cols-2 gap-1">
                     {(["jpg", "png"] as const).map((fmt) => (
                       <button
@@ -565,7 +565,7 @@ export default function ContactSheetExportModal({
                         className={`rounded-lg border py-1.5 text-[11.5px] font-medium uppercase transition ${
                           format === fmt
                             ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                            : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {fmt}
@@ -576,18 +576,18 @@ export default function ContactSheetExportModal({
               </div>
 
               <div>
-                <label className="mb-1 block text-[12px] text-[#8E8E93]">文件名</label>
+                <label className="mb-1 block text-[12px] text-[var(--text-muted)]">文件名</label>
                 <input
                   type="text"
                   value={fileName}
                   onChange={(e) => setFileName(e.target.value)}
-                  className="h-8 w-full rounded-xl border border-white/[0.1] bg-[#141416] px-2.5 text-[11.5px] text-[#E5E5EA] outline-none focus:border-[#0A84FF]"
+                  className="h-8 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                 />
               </div>
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <span className="text-[12px] text-[#8E8E93]">保存位置</span>
+                  <span className="text-[12px] text-[var(--text-muted)]">保存位置</span>
                   <button
                     type="button"
                     onClick={handleChooseDir}
@@ -601,16 +601,25 @@ export default function ContactSheetExportModal({
                   type="text"
                   value={outputDir}
                   onChange={(e) => setOutputDir(e.target.value)}
-                  className="h-8 w-full rounded-xl border border-white/[0.1] bg-[#141416] px-2.5 text-[11.5px] text-[#E5E5EA] outline-none focus:border-[#0A84FF]"
+                  className="h-8 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                 />
               </div>
             </div>
 
-            <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-3">
+            <div className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-3">
               {savedPath && (
-                <div className="flex items-center gap-2 rounded-xl bg-[#30D158]/15 px-3 py-2 text-[11.5px] text-[#30D158]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span className="truncate">已导出至 {savedPath}</span>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#30D158]/15 px-3 py-2 text-[11.5px] text-[#30D158]">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span className="truncate">已导出至 {savedPath}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => invoke("reveal_in_explorer", { path: savedPath }).catch(() => {})}
+                    className="shrink-0 rounded-md border border-[#30D158]/40 bg-[#30D158]/10 px-2 py-0.5 text-[11px] font-medium text-[#30D158] transition hover:bg-[#30D158]/20"
+                  >
+                    显示文件
+                  </button>
                 </div>
               )}
               {error && <p className="text-[12px] text-[#FF453A]">{error}</p>}

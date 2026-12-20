@@ -518,14 +518,14 @@ export default function PaperLayoutModal({
       }`}
     >
       <div
-        className={`flex flex-col overflow-hidden border border-white/[0.12] bg-[#1C1C20] shadow-2xl transition-all duration-150 ${
+        className={`flex flex-col overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl transition-all duration-150 ${
           maximized ? "h-full w-full rounded-xl" : "h-[740px] w-full max-w-[1180px] rounded-2xl"
         }`}
       >
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.08] px-5">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5">
           <div className="flex items-center gap-2.5">
             <BookOpen className="h-4 w-4 text-[#E8A849]" />
-            <h2 className="text-[14px] font-semibold text-[#F5F5F7]">
+            <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
               纸张排版设计工作台 · {paper.label} ({paper.w}×{paper.h}px)
             </h2>
           </div>
@@ -533,7 +533,7 @@ export default function PaperLayoutModal({
             <button
               type="button"
               onClick={handleAddText}
-              className="flex h-7 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 text-[11.5px] text-[#E5E5EA] transition hover:bg-white/[0.1]"
+              className="flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white/[0.05] px-2.5 text-[11.5px] text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)]"
             >
               <Type className="h-3.5 w-3.5 text-[#E8A849]" />
               添加文字
@@ -542,7 +542,7 @@ export default function PaperLayoutModal({
               type="button"
               onClick={() => setMaximized((m) => !m)}
               title={maximized ? "还原大小" : "最大化工作台"}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
@@ -550,7 +550,7 @@ export default function PaperLayoutModal({
               type="button"
               onClick={onClose}
               disabled={exporting}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <X className="h-4 w-4" />
             </button>
@@ -558,8 +558,8 @@ export default function PaperLayoutModal({
         </div>
 
         <div className="flex flex-1 overflow-hidden">
-          <div className="flex w-[184px] shrink-0 flex-col border-r border-white/[0.08] bg-[#16161A]">
-            <div className="border-b border-white/[0.07] px-3 py-2 text-[11px] font-medium text-[#8E8E93]">
+          <div className="flex w-[184px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+            <div className="border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-medium text-[var(--text-muted)]">
               {selection?.kind === "photo"
                 ? "点击照片替换当前框"
                 : `本卷照片（${photos.length}）点击放入`}
@@ -570,7 +570,7 @@ export default function PaperLayoutModal({
                 return (
                   <div
                     key={p.id}
-                    className="group relative overflow-hidden rounded-lg border border-white/[0.07] bg-black/50 transition hover:border-[#0A84FF]/70"
+                    className="group relative overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-black/50 transition hover:border-[#0A84FF]/70"
                   >
                     <button
                       type="button"
@@ -586,7 +586,7 @@ export default function PaperLayoutModal({
                         />
                       )}
                     </button>
-                    <span className="pointer-events-none absolute top-1 left-1 rounded bg-black/70 px-1 py-0.5 font-mono text-[9.5px] text-white/90">
+                    <span className="pointer-events-none absolute top-1 left-1 rounded bg-black/70 px-1 py-0.5 font-mono text-[11px] text-white/90">
                       {String(p.frameIndex).padStart(2, "0")}
                     </span>
                     <button
@@ -723,10 +723,10 @@ export default function PaperLayoutModal({
             </div>
           </div>
 
-          <div className="flex w-[288px] shrink-0 flex-col justify-between overflow-y-auto border-l border-white/[0.08] p-4">
+          <div className="flex w-[288px] shrink-0 flex-col justify-between overflow-y-auto border-l border-[var(--border-subtle)] p-4">
             <div className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-[11.5px] font-medium text-[#8E8E93]">
+                <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--text-muted)]">
                   纸张尺寸（300 DPI）
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -740,19 +740,19 @@ export default function PaperLayoutModal({
                       }}
                       className={`rounded-lg border px-2 py-1.5 text-left transition ${
                         paperId === p.id
-                          ? "border-[#0A84FF] bg-[#0A84FF]/16 text-white"
-                          : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6] hover:bg-white/[0.06]"
+                          ? "border-[#0A84FF] bg-[#0A84FF]/16 text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)] hover:bg-[var(--hover-bg)]"
                       }`}
                     >
                       <div className="text-[11px] font-medium">{p.label}</div>
-                      <div className="text-[9.5px] opacity-70">{p.sub}</div>
+                      <div className="text-[11px] opacity-70">{p.sub}</div>
                     </button>
                   ))}
                 </div>
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[11.5px] font-medium text-[#8E8E93]">
+                <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--text-muted)]">
                   纸张底色
                 </label>
                 <div className="flex items-center gap-2">
@@ -774,7 +774,7 @@ export default function PaperLayoutModal({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[11.5px] font-medium text-[#8E8E93]">
+                <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--text-muted)]">
                   一键套版（可自由拖动缩放）
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -791,7 +791,7 @@ export default function PaperLayoutModal({
                       onClick={() =>
                         applyTemplate(t.id as "gallery" | "pair" | "magazine" | "grid4" | "blank")
                       }
-                      className="rounded-lg border border-white/[0.08] bg-white/[0.03] py-1.5 text-[11px] text-[#E5E5EA] transition hover:border-white/25 hover:bg-white/[0.08]"
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-chrome)] py-1.5 text-[11px] text-[var(--text-primary)] transition hover:border-white/25 hover:bg-[var(--hover-bg)]"
                     >
                       {t.label}
                     </button>
@@ -802,7 +802,7 @@ export default function PaperLayoutModal({
               {selectedPhoto && (
                 <div className="space-y-2.5 rounded-xl border border-[#0A84FF]/35 bg-[#0A84FF]/[0.06] p-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11.5px] font-medium text-white">选中照片图层</span>
+                    <span className="text-[11.5px] font-medium text-[var(--text-primary)]">选中照片图层</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -827,8 +827,8 @@ export default function PaperLayoutModal({
                         }
                         className={`rounded-lg border py-1 text-[11px] transition ${
                           selectedPhoto.fit === fit
-                            ? "border-[#0A84FF] bg-[#0A84FF]/20 text-white"
-                            : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                            ? "border-[#0A84FF] bg-[#0A84FF]/20 text-[var(--text-primary)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {fit === "cover" ? "铺满裁切" : "完整留白"}
@@ -845,7 +845,7 @@ export default function PaperLayoutModal({
                           )
                         )
                       }
-                      className="rounded-lg border border-white/[0.08] bg-white/[0.04] py-1 text-[11px] text-[#E5E5EA] hover:bg-white/[0.09]"
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--hover-bg)] py-1 text-[11px] text-[var(--text-primary)] hover:bg-white/[0.09]"
                     >
                       水平居中
                     </button>
@@ -857,7 +857,7 @@ export default function PaperLayoutModal({
                           selectedPhoto,
                         ])
                       }
-                      className="flex items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.04] py-1 text-[11px] text-[#E5E5EA] hover:bg-white/[0.09]"
+                      className="flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--hover-bg)] py-1 text-[11px] text-[var(--text-primary)] hover:bg-white/[0.09]"
                     >
                       <ArrowUpToLine className="h-3 w-3" />
                       置顶图层
@@ -869,7 +869,7 @@ export default function PaperLayoutModal({
               {selectedText && (
                 <div className="space-y-2.5 rounded-xl border border-[#0A84FF]/35 bg-[#0A84FF]/[0.06] p-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11.5px] font-medium text-white">选中文字图层</span>
+                    <span className="text-[11.5px] font-medium text-[var(--text-primary)]">选中文字图层</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -892,7 +892,7 @@ export default function PaperLayoutModal({
                         )
                       )
                     }
-                    className="w-full rounded-lg border border-white/[0.12] bg-[#141416] p-2 text-[11.5px] text-white outline-none focus:border-[#0A84FF]"
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                   />
                   <div className="grid grid-cols-3 gap-1">
                     {(
@@ -914,8 +914,8 @@ export default function PaperLayoutModal({
                         }
                         className={`rounded-lg border py-1 text-[11px] ${
                           selectedText.fontFamily === f.id
-                            ? "border-[#0A84FF] bg-[#0A84FF]/20 text-white"
-                            : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                            ? "border-[#0A84FF] bg-[#0A84FF]/20 text-[var(--text-primary)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {f.label}
@@ -923,7 +923,7 @@ export default function PaperLayoutModal({
                     ))}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10.5px] text-[#8E8E93]">字号</span>
+                    <span className="text-[11px] text-[var(--text-muted)]">字号</span>
                     <input
                       type="range"
                       min={0.012}
@@ -962,7 +962,7 @@ export default function PaperLayoutModal({
                           className={`flex h-6 w-6 items-center justify-center rounded ${
                             selectedText.align === id
                               ? "bg-[#0A84FF] text-white"
-                              : "bg-white/[0.05] text-[#A1A1A6]"
+                              : "bg-white/[0.05] text-[var(--text-secondary)]"
                           }`}
                         >
                           <Icon className="h-3 w-3" />
@@ -994,7 +994,7 @@ export default function PaperLayoutModal({
                 </div>
               )}
 
-              <div className="space-y-2 border-t border-white/[0.08] pt-3">
+              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
                 <div className="grid grid-cols-2 gap-1.5">
                   {(["jpg", "png"] as const).map((fmt) => (
                     <button
@@ -1003,8 +1003,8 @@ export default function PaperLayoutModal({
                       onClick={() => setFormat(fmt)}
                       className={`rounded-lg border py-1 text-[11px] font-medium uppercase ${
                         format === fmt
-                          ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                          : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                          ? "border-[#0A84FF] bg-[#0A84FF]/18 text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {fmt}
@@ -1016,20 +1016,20 @@ export default function PaperLayoutModal({
                   value={fileName}
                   onChange={(e) => setFileName(e.target.value)}
                   placeholder="输出文件名"
-                  className="h-7 w-full rounded-lg border border-white/[0.1] bg-[#141416] px-2 text-[11px] text-[#E5E5EA] outline-none focus:border-[#0A84FF]"
+                  className="h-7 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                 />
                 <div className="flex items-center gap-1.5">
                   <input
                     type="text"
                     value={outputDir}
                     onChange={(e) => setOutputDir(e.target.value)}
-                    className="h-7 flex-1 rounded-lg border border-white/[0.1] bg-[#141416] px-2 text-[11px] text-[#E5E5EA] outline-none focus:border-[#0A84FF]"
+                    className="h-7 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                   />
                   <button
                     type="button"
                     onClick={handleChooseDir}
                     title="选择目录"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.05] text-[#0A84FF] hover:bg-white/[0.1]"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white/[0.05] text-[#0A84FF] hover:bg-[var(--hover-bg)]"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                   </button>
@@ -1037,11 +1037,20 @@ export default function PaperLayoutModal({
               </div>
             </div>
 
-            <div className="mt-3 space-y-2 border-t border-white/[0.08] pt-3">
+            <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3">
               {savedPath && (
-                <div className="flex items-center gap-1.5 rounded-lg bg-[#30D158]/15 px-2.5 py-1.5 text-[11px] text-[#30D158]">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">已导出至 {savedPath}</span>
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#30D158]/15 px-2.5 py-1.5 text-[11px] text-[#30D158]">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">已导出至 {savedPath}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => invoke("reveal_in_explorer", { path: savedPath }).catch(() => {})}
+                    className="shrink-0 rounded border border-[#30D158]/40 bg-[#30D158]/10 px-1.5 py-0.5 text-[11px] font-medium text-[#30D158] transition hover:bg-[#30D158]/20"
+                  >
+                    显示文件
+                  </button>
                 </div>
               )}
               {error && <p className="text-[11px] text-[#FF453A]">{error}</p>}

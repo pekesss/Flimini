@@ -86,9 +86,9 @@ export default function CollectionPickerModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.12] bg-[#1C1C20] shadow-2xl"
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[#1C1C20] shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
           <div className="flex items-center gap-2">
             <ListPlus className="h-4 w-4 text-[#0A84FF]" />
             <h3 className="text-[14.5px] font-semibold text-[#F5F5F7]">
@@ -98,7 +98,7 @@ export default function CollectionPickerModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -113,7 +113,7 @@ export default function CollectionPickerModal({
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition ${
                   mode === "copy"
                     ? "bg-[#0A84FF] text-white"
-                    : "text-[#A1A1A6] hover:text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Copy className="h-3.5 w-3.5" />
@@ -125,7 +125,7 @@ export default function CollectionPickerModal({
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition ${
                   mode === "move"
                     ? "bg-[#0A84FF] text-white"
-                    : "text-[#A1A1A6] hover:text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <ArrowRightLeft className="h-3.5 w-3.5" />
@@ -133,7 +133,7 @@ export default function CollectionPickerModal({
               </button>
             </div>
           ) : (
-            <p className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11.5px] text-[#8E8E93]">
+            <p className="rounded-lg border border-[var(--border-subtle)] bg-white/[0.02] px-3 py-2 text-[11.5px] text-[var(--text-muted)]">
               采用轻量关联方式加入清单，零额外占用硬盘空间，原胶卷底片保持完整不变。
             </p>
           )}
@@ -147,7 +147,7 @@ export default function CollectionPickerModal({
                   type="button"
                   disabled={busy || isSelf}
                   onClick={() => handleSelectTarget(col)}
-                  className="flex w-full items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.03] px-3.5 py-2.5 text-left transition hover:border-[#0A84FF]/60 hover:bg-[#0A84FF]/10 disabled:opacity-40"
+                  className="flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-white/[0.03] px-3.5 py-2.5 text-left transition hover:border-[#0A84FF]/60 hover:bg-[#0A84FF]/10 disabled:opacity-40"
                 >
                   <span className="flex items-center gap-2.5 text-[13px] font-medium text-[#F5F5F7]">
                     {col.isSystem ? (
@@ -156,9 +156,9 @@ export default function CollectionPickerModal({
                       <FolderHeart className="h-3.5 w-3.5 text-[#E8A849]" />
                     )}
                     {col.name}
-                    {isSelf && <span className="text-[10.5px] text-[#636366]">（当前清单）</span>}
+                    {isSelf && <span className="text-[11px] text-[#636366]">（当前清单）</span>}
                   </span>
-                  <span className="tabular-nums text-[11.5px] text-[#8E8E93]">
+                  <span className="tabular-nums text-[11.5px] text-[var(--text-muted)]">
                     {col.photoCount} 张
                   </span>
                 </button>
@@ -172,7 +172,7 @@ export default function CollectionPickerModal({
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="新建清单名，如：2026 年度精选..."
-              className="h-9 flex-1 rounded-xl border border-white/[0.1] bg-[#141416] px-3 text-[12.5px] text-[#F5F5F7] placeholder-[#636366] outline-none focus:border-[#0A84FF]"
+              className="h-9 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[#141416] px-3 text-[12.5px] text-[#F5F5F7] placeholder-[#636366] outline-none focus:border-[#0A84FF]"
             />
             <button
               type="submit"

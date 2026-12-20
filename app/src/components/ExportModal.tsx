@@ -627,14 +627,14 @@ export default function ExportModal({
       }`}
     >
       <div
-        className={`flex flex-col overflow-hidden border border-white/[0.12] bg-[#1C1C20] shadow-2xl transition-all duration-150 ${
+        className={`flex flex-col overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl transition-all duration-150 ${
           maximized ? "h-full w-full rounded-xl" : "h-[680px] w-full max-w-5xl rounded-2xl"
         }`}
       >
-        <div className="flex h-13 shrink-0 items-center justify-between border-b border-white/[0.08] px-6">
+        <div className="flex h-13 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-6">
           <div className="flex items-center gap-2.5">
             <Download className="h-4 w-4 text-[#0A84FF]" />
-            <h2 className="text-[15px] font-semibold text-[#F5F5F7]">
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
               批量导出照片（{targetPhotos.length} 张）
             </h2>
           </div>
@@ -643,14 +643,14 @@ export default function ExportModal({
               type="button"
               onClick={() => setMaximized((m) => !m)}
               title={maximized ? "还原窗口大小" : "最大化预览窗口"}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
             <button
               onClick={onClose}
               disabled={exporting}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8E93] transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <X className="h-4 w-4" />
             </button>
@@ -667,14 +667,14 @@ export default function ExportModal({
                   : "radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)",
               backgroundSize: "16px 16px",
             }}
-            className="relative flex w-[52%] flex-col items-center justify-between border-r border-white/[0.08] p-5 transition-colors duration-200"
+            className="relative flex w-[52%] flex-col items-center justify-between border-r border-[var(--border-subtle)] p-5 transition-colors duration-200"
           >
-            <div className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-full border border-black/15 bg-black/45 p-0.5 text-[10.5px] text-white/80 backdrop-blur-md">
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-full border border-black/15 bg-black/45 p-0.5 text-[11px] text-white/80 backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => setPreviewBg("studio")}
                 className={`rounded-full px-2 py-0.5 transition ${
-                  previewBg === "studio" ? "bg-white/20 text-white" : "text-white/60 hover:text-white"
+                  previewBg === "studio" ? "bg-white/20 text-white" : "text-white/60 hover:text-[var(--text-primary)]"
                 }`}
               >
                 中灰台面
@@ -683,7 +683,7 @@ export default function ExportModal({
                 type="button"
                 onClick={() => setPreviewBg("light")}
                 className={`rounded-full px-2 py-0.5 transition ${
-                  previewBg === "light" ? "bg-white text-black" : "text-white/60 hover:text-white"
+                  previewBg === "light" ? "bg-white text-black" : "text-white/60 hover:text-[var(--text-primary)]"
                 }`}
               >
                 浅灰台面
@@ -1364,24 +1364,24 @@ export default function ExportModal({
                   );
                 })()
               ) : (
-                <div className="text-[13px] text-[#636366]">当前范围无照片可预览</div>
+                <div className="text-[13px] text-[var(--text-muted)]">当前范围无照片可预览</div>
               )}
             </div>
 
-            <div className="mt-4 flex w-full items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-[12px]">
+            <div className="mt-4 flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 py-2 text-[12px]">
               <button
                 type="button"
                 disabled={previewIdx <= 0}
                 onClick={() => setPreviewIdx((i) => Math.max(0, i - 1))}
-                className="rounded-lg p-1 text-[#A1A1A6] hover:bg-white/[0.08] disabled:opacity-30"
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] disabled:opacity-30"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <div className="min-w-0 text-center">
-                <div className="truncate font-mono text-[11.5px] text-[#E5E5EA]">
+                <div className="truncate font-mono text-[11.5px] text-[var(--text-primary)]">
                   {sampleFileName}
                 </div>
-                <div className="tabular-nums text-[10.5px] text-[#636366]">
+                <div className="tabular-nums text-[11px] text-[var(--text-muted)]">
                   {targetPhotos.length > 0 ? `${previewIdx + 1} / ${targetPhotos.length}` : "0 / 0"}
                 </div>
               </div>
@@ -1391,7 +1391,7 @@ export default function ExportModal({
                 onClick={() =>
                   setPreviewIdx((i) => Math.min(targetPhotos.length - 1, i + 1))
                 }
-                className="rounded-lg p-1 text-[#A1A1A6] hover:bg-white/[0.08] disabled:opacity-30"
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] disabled:opacity-30"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -1400,9 +1400,9 @@ export default function ExportModal({
 
           <div className="flex w-[48%] flex-col justify-between overflow-y-auto p-5">
             <div className="space-y-3.5">
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] p-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11.5px] font-medium text-[#A1A1A6]">个人导出模板</span>
+                  <span className="text-[11.5px] font-medium text-[var(--text-secondary)]">个人导出模板</span>
                   {!savingTpl ? (
                     <button
                       type="button"
@@ -1424,7 +1424,7 @@ export default function ExportModal({
                         }}
                         placeholder="如：竖版双栏铭牌"
                         autoFocus
-                        className="h-6 w-32 rounded-md border border-white/[0.14] bg-[#141416] px-2 text-[11px] text-white outline-none focus:border-[#0A84FF]"
+                        className="h-6 w-32 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                       />
                       <button
                         type="button"
@@ -1441,7 +1441,7 @@ export default function ExportModal({
                     {templates.map((tpl) => (
                       <div
                         key={tpl.id}
-                        className="flex items-center rounded-full border border-white/[0.1] bg-white/[0.04] pl-2.5 pr-1 text-[11px] text-[#E5E5EA]"
+                        className="flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--hover-bg)] pl-2.5 pr-1 text-[11px] text-[var(--text-primary)]"
                       >
                         <button
                           type="button"
@@ -1453,7 +1453,7 @@ export default function ExportModal({
                         <button
                           type="button"
                           onClick={() => handleDeleteTemplate(tpl.id)}
-                          className="ml-1 rounded-full p-0.5 text-[#636366] hover:text-[#FF453A]"
+                          className="ml-1 rounded-full p-0.5 text-[var(--text-muted)] hover:text-[#FF453A]"
                         >
                           <X className="h-2.5 w-2.5" />
                         </button>
@@ -1461,18 +1461,18 @@ export default function ExportModal({
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-1 text-[10.5px] text-[#636366]">
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                     配好边框、铭牌和画质后点右上角「存为模板」，下次一键套用
                   </p>
                 )}
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[12px] font-medium text-[#8E8E93]">
+                <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-muted)]">
                   导出范围
                 </label>
                 <div
-                  className={`grid gap-1 rounded-xl bg-white/[0.04] p-1 text-[11.5px] ${
+                  className={`grid gap-1 rounded-xl bg-[var(--hover-bg)] p-1 text-[11.5px] ${
                     selectedPhotos.length > 0 ? "grid-cols-4" : "grid-cols-3"
                   }`}
                 >
@@ -1483,7 +1483,7 @@ export default function ExportModal({
                       className={`rounded-lg py-1.5 font-medium transition ${
                         scope === "selected"
                           ? "bg-[#0A84FF] text-white"
-                          : "text-[#A1A1A6] hover:text-white"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       已勾选 ({selectedPhotos.length})
@@ -1495,7 +1495,7 @@ export default function ExportModal({
                     className={`rounded-lg py-1.5 font-medium transition ${
                       scope === "picked"
                         ? "bg-[#0A84FF] text-white"
-                        : "text-[#A1A1A6] hover:text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     仅保留 ({pickedPhotos.length})
@@ -1506,7 +1506,7 @@ export default function ExportModal({
                     className={`rounded-lg py-1.5 font-medium transition ${
                       scope === "filtered"
                         ? "bg-[#0A84FF] text-white"
-                        : "text-[#A1A1A6] hover:text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     当前筛选 ({filteredPhotos.length})
@@ -1517,7 +1517,7 @@ export default function ExportModal({
                     className={`rounded-lg py-1.5 font-medium transition ${
                       scope === "all"
                         ? "bg-[#0A84FF] text-white"
-                        : "text-[#A1A1A6] hover:text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     整卷 ({allPhotos.length})
@@ -1525,11 +1525,11 @@ export default function ExportModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] p-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Frame className="h-4 w-4 text-[#0A84FF]" />
-                    <span className="text-[12.5px] font-medium text-[#F5F5F7]">
+                    <span className="text-[12.5px] font-medium text-[var(--text-primary)]">
                       积木① 留白边框
                     </span>
                   </div>
@@ -1552,7 +1552,7 @@ export default function ExportModal({
                   (watermark.enabled &&
                     watermark.style !== "film_rebate" &&
                     watermark.style !== "sprocket_135")) && (
-                  <div className="mt-3 space-y-2.5 border-t border-white/[0.06] pt-3">
+                  <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
                     {border.enabled && !watermark.enabled && (
                       <div className="flex flex-wrap gap-1.5">
                         {BORDER_STYLES.map((s) => (
@@ -1563,7 +1563,7 @@ export default function ExportModal({
                             className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                               border.style === s.key
                                 ? "bg-[#0A84FF] text-white"
-                                : "bg-white/[0.06] text-[#A1A1A6] hover:text-white"
+                                : "bg-[var(--hover-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                             }`}
                           >
                             {s.label}
@@ -1573,7 +1573,7 @@ export default function ExportModal({
                     )}
 
                     <div className="flex items-center justify-between">
-                      <span className="text-[11.5px] text-[#8E8E93]">相纸底色</span>
+                      <span className="text-[11.5px] text-[var(--text-muted)]">相纸底色</span>
                       <div className="flex items-center gap-1.5">
                         {PAPER_COLORS.map((c) => (
                           <button
@@ -1583,7 +1583,7 @@ export default function ExportModal({
                             className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition ${
                               border.color.toUpperCase() === c.hex
                                 ? "border-[#0A84FF] bg-[#0A84FF]/15 text-white"
-                                : "border-white/[0.1] text-[#A1A1A6]"
+                                : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                             }`}
                           >
                             <span
@@ -1599,8 +1599,8 @@ export default function ExportModal({
                     {border.enabled && (
                       <div>
                         <div className="mb-1 flex justify-between text-[11.5px]">
-                          <span className="text-[#8E8E93]">留白宽度</span>
-                          <span className="tabular-nums text-[#E5E5EA]">{border.paddingPct}%</span>
+                          <span className="text-[var(--text-muted)]">留白宽度</span>
+                          <span className="tabular-nums text-[var(--text-primary)]">{border.paddingPct}%</span>
                         </div>
                         <input
                           type="range"
@@ -1619,11 +1619,11 @@ export default function ExportModal({
                 )}
               </div>
 
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] p-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Stamp className="h-4 w-4 text-[#0A84FF]" />
-                    <span className="text-[12.5px] font-medium text-[#F5F5F7]">
+                    <span className="text-[12.5px] font-medium text-[var(--text-primary)]">
                       积木② 胶片铭牌与水印
                     </span>
                   </div>
@@ -1643,7 +1643,7 @@ export default function ExportModal({
                 </div>
 
                 {watermark.enabled && (
-                  <div className="mt-3 space-y-2.5 border-t border-white/[0.06] pt-3">
+                  <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
                     <div className="flex flex-wrap gap-1.5">
                       {WATERMARK_STYLES.map((s) => (
                         <button
@@ -1653,7 +1653,7 @@ export default function ExportModal({
                           className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                             watermark.style === s.key
                               ? "bg-[#0A84FF] text-white"
-                              : "bg-white/[0.06] text-[#A1A1A6] hover:text-white"
+                              : "bg-[var(--hover-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           {s.label}
@@ -1679,7 +1679,7 @@ export default function ExportModal({
                           className={`rounded-lg border px-2 py-0.5 transition ${
                             watermark[field]
                               ? "border-[#0A84FF]/60 bg-[#0A84FF]/15 text-white"
-                              : "border-white/[0.08] text-[#636366]"
+                              : "border-[var(--border-subtle)] text-[var(--text-muted)]"
                           }`}
                         >
                           {label}
@@ -1694,13 +1694,13 @@ export default function ExportModal({
                         setWatermark((w) => ({ ...w, customNote: e.target.value }))
                       }
                       placeholder="自定义题注 / 日期 / 地点（选填，建议使用英文或数字）"
-                      className="h-8 w-full rounded-lg border border-white/[0.1] bg-[#141416] px-2.5 text-[11.5px] text-[#E5E5EA] placeholder-[#636366] outline-none focus:border-[#0A84FF]"
+                      className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11.5px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[#0A84FF]"
                     />
 
                     {watermark.style === "split_bar" && (
-                      <div className="rounded-lg border border-white/[0.06] bg-black/20 p-2">
+                      <div className="rounded-lg border border-[var(--border-subtle)] bg-black/20 p-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] text-[#8E8E93]">
+                          <span className="text-[11px] text-[var(--text-muted)]">
                             本地自定义徽标（仅限个人导入 PNG/SVG）
                           </span>
                           <button
@@ -1726,10 +1726,10 @@ export default function ExportModal({
                               onClick={() =>
                                 setWatermark((w) => ({ ...w, customEmblemPath: null }))
                               }
-                              className={`rounded-md border px-2 py-0.5 text-[10.5px] ${
+                              className={`rounded-md border px-2 py-0.5 text-[11px] ${
                                 !watermark.customEmblemPath
                                   ? "border-[#0A84FF] bg-[#0A84FF]/15 text-white"
-                                  : "border-white/[0.08] text-[#8E8E93]"
+                                  : "border-[var(--border-subtle)] text-[var(--text-muted)]"
                               }`}
                             >
                               纯文字
@@ -1737,10 +1737,10 @@ export default function ExportModal({
                             {emblems.map((em) => (
                               <div
                                 key={em.id}
-                                className={`flex items-center rounded-md border pl-2 pr-1 text-[10.5px] ${
+                                className={`flex items-center rounded-md border pl-2 pr-1 text-[11px] ${
                                   watermark.customEmblemPath === em.path
                                     ? "border-[#0A84FF] bg-[#0A84FF]/15 text-white"
-                                    : "border-white/[0.08] text-[#A1A1A6]"
+                                    : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                                 }`}
                               >
                                 <button
@@ -1755,7 +1755,7 @@ export default function ExportModal({
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteEmblem(em)}
-                                  className="ml-1 p-0.5 text-[#636366] hover:text-[#FF453A]"
+                                  className="ml-1 p-0.5 text-[var(--text-muted)] hover:text-[#FF453A]"
                                 >
                                   <Trash2 className="h-2.5 w-2.5" />
                                 </button>
@@ -1771,7 +1771,7 @@ export default function ExportModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1.5 block text-[12px] font-medium text-[#8E8E93]">
+                  <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-muted)]">
                     目标格式
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -1783,7 +1783,7 @@ export default function ExportModal({
                         className={`rounded-xl border py-1.5 text-[12px] font-medium uppercase transition ${
                           format === fmt
                             ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                            : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                         }`}
                       >
                         {fmt}
@@ -1793,7 +1793,7 @@ export default function ExportModal({
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-[12px] font-medium text-[#8E8E93]">
+                  <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-muted)]">
                     输出尺寸
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -1803,7 +1803,7 @@ export default function ExportModal({
                       className={`rounded-xl border py-1.5 text-[12px] font-medium transition ${
                         maxLongEdge === 0
                           ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                          : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                       }`}
                     >
                       原尺寸
@@ -1814,7 +1814,7 @@ export default function ExportModal({
                       className={`rounded-xl border py-1.5 text-[12px] font-medium transition ${
                         maxLongEdge === 2048
                           ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                          : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                       }`}
                     >
                       2048px
@@ -1826,8 +1826,8 @@ export default function ExportModal({
               {format === "jpg" && (
                 <div>
                   <div className="mb-1 flex items-center justify-between text-[12px]">
-                    <span className="text-[#8E8E93]">JPG 画质</span>
-                    <span className="tabular-nums font-medium text-[#F5F5F7]">{quality}%</span>
+                    <span className="text-[var(--text-muted)]">JPG 画质</span>
+                    <span className="tabular-nums font-medium text-[var(--text-primary)]">{quality}%</span>
                   </div>
                   <input
                     type="range"
@@ -1842,7 +1842,7 @@ export default function ExportModal({
               )}
 
               <div>
-                <label className="mb-1.5 block text-[12px] font-medium text-[#8E8E93]">
+                <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-muted)]">
                   文件命名规则
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1852,7 +1852,7 @@ export default function ExportModal({
                     className={`rounded-xl border py-1.5 text-[12px] font-medium transition ${
                       namingRule === "roll_seq"
                         ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                        : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                     }`}
                   >
                     日期_胶卷_序号
@@ -1863,7 +1863,7 @@ export default function ExportModal({
                     className={`rounded-xl border py-1.5 text-[12px] font-medium transition ${
                       namingRule === "original"
                         ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                        : "border-white/[0.08] bg-white/[0.03] text-[#A1A1A6]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                     }`}
                   >
                     保留原文件名
@@ -1871,7 +1871,7 @@ export default function ExportModal({
                 </div>
               </div>
 
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)] p-3">
                 <input
                   type="checkbox"
                   checked={writeExif}
@@ -1879,10 +1879,10 @@ export default function ExportModal({
                   className="mt-0.5 accent-[#0A84FF]"
                 />
                 <div className="min-w-0">
-                  <div className="text-[12.5px] font-medium text-[#F5F5F7]">
+                  <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
                     自动补写胶卷与器材 EXIF
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-[#8E8E93]">
+                  <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
                     {exifSummary || "写入 Software: Flimini 与胶卷标题备注"}
                   </div>
                 </div>
@@ -1890,7 +1890,7 @@ export default function ExportModal({
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <span className="text-[12px] font-medium text-[#8E8E93]">导出文件夹</span>
+                  <span className="text-[12px] font-medium text-[var(--text-muted)]">导出文件夹</span>
                   <button
                     type="button"
                     onClick={handleChooseOutputDir}
@@ -1904,21 +1904,21 @@ export default function ExportModal({
                   type="text"
                   value={outputDir}
                   onChange={(e) => setOutputDir(e.target.value)}
-                  className="h-8 w-full rounded-xl border border-white/[0.1] bg-[#141416] px-2.5 text-[11.5px] text-[#E5E5EA] outline-none focus:border-[#0A84FF]"
+                  className="h-8 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
                 />
               </div>
             </div>
 
-            <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-3">
+            <div className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-3">
               {progress && !progress.finished && (
                 <div className="space-y-1">
-                  <div className="flex justify-between text-[11.5px] text-[#A1A1A6]">
+                  <div className="flex justify-between text-[11.5px] text-[var(--text-secondary)]">
                     <span className="truncate">正在导出 {progress.currentFile}</span>
                     <span className="tabular-nums">
                       {progress.done} / {progress.total}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--active-bg)]">
                     <div
                       style={{
                         width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%`,
@@ -1930,11 +1930,20 @@ export default function ExportModal({
               )}
 
               {progress?.finished && !error && (
-                <div className="flex items-center gap-2 rounded-xl bg-[#30D158]/15 px-3 py-2 text-[12px] text-[#30D158]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span className="truncate">
-                    已成功导出 {progress.total} 张至 {progress.outputDir}
-                  </span>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#30D158]/15 px-3 py-2 text-[12px] text-[#30D158]">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      已成功导出 {progress.total} 张至 {progress.outputDir}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => invoke("reveal_in_explorer", { path: progress.outputDir }).catch(() => {})}
+                    className="shrink-0 rounded-md border border-[#30D158]/40 bg-[#30D158]/10 px-2 py-0.5 text-[11px] font-medium text-[#30D158] transition hover:bg-[#30D158]/20"
+                  >
+                    打开文件夹
+                  </button>
                 </div>
               )}
 

@@ -1,4 +1,5 @@
 import { findFilmByInput } from "./data/catalog";
+import { CurvePoint, DEFAULT_CURVE, cloneCurve, isCurveModified } from "./utils/toneCurve";
 
 export interface CoreStatus {
   appName: string;
@@ -74,6 +75,18 @@ export interface PhotoEditParams {
   contrast: number;
   vibrance: number;
   invert: boolean;
+  negEnabled: boolean;
+  negMode: "color" | "bw";
+  negBaseRgb: [number, number, number];
+  negDLow: [number, number, number];
+  negDHigh: [number, number, number];
+  negGamma: number;
+  negBlack: number;
+  negRoll: number;
+  curveRgb: CurvePoint[];
+  curveR: CurvePoint[];
+  curveG: CurvePoint[];
+  curveB: CurvePoint[];
 }
 
 export const DEFAULT_PHOTO_EDIT: PhotoEditParams = {
@@ -93,6 +106,18 @@ export const DEFAULT_PHOTO_EDIT: PhotoEditParams = {
   contrast: 0,
   vibrance: 0,
   invert: false,
+  negEnabled: false,
+  negMode: "color",
+  negBaseRgb: [0.85, 0.55, 0.35],
+  negDLow: [0.02, 0.02, 0.02],
+  negDHigh: [1.15, 1.15, 1.15],
+  negGamma: 1.05,
+  negBlack: 0,
+  negRoll: 30,
+  curveRgb: DEFAULT_CURVE.map((p): CurvePoint => [p[0], p[1]]),
+  curveR: DEFAULT_CURVE.map((p): CurvePoint => [p[0], p[1]]),
+  curveG: DEFAULT_CURVE.map((p): CurvePoint => [p[0], p[1]]),
+  curveB: DEFAULT_CURVE.map((p): CurvePoint => [p[0], p[1]]),
 };
 
 export const ASPECT_RATIO_PRESETS: { key: string; label: string; ratio: number | null }[] = [
@@ -127,6 +152,39 @@ export function parsePhotoEdit(raw?: string | null): PhotoEditParams {
       contrast: typeof parsed.contrast === "number" ? parsed.contrast : 0,
       vibrance: typeof parsed.vibrance === "number" ? parsed.vibrance : 0,
       invert: Boolean(parsed.invert),
+      negEnabled: Boolean(parsed.negEnabled),
+      negMode: parsed.negMode === "bw" ? "bw" : "color",
+      negBaseRgb:
+        Array.isArray(parsed.negBaseRgb) && parsed.negBaseRgb.length === 3
+          ? [
+              Number(parsed.negBaseRgb[0]) || 0.85,
+              Number(parsed.negBaseRgb[1]) || 0.55,
+              Number(parsed.negBaseRgb[2]) || 0.35,
+            ]
+          : [0.85, 0.55, 0.35],
+      negDLow:
+        Array.isArray(parsed.negDLow) && parsed.negDLow.length === 3
+          ? [
+              Number(parsed.negDLow[0]) || 0,
+              Number(parsed.negDLow[1]) || 0,
+              Number(parsed.negDLow[2]) || 0,
+            ]
+          : [0.02, 0.02, 0.02],
+      negDHigh:
+        Array.isArray(parsed.negDHigh) && parsed.negDHigh.length === 3
+          ? [
+              Number(parsed.negDHigh[0]) || 1.15,
+              Number(parsed.negDHigh[1]) || 1.15,
+              Number(parsed.negDHigh[2]) || 1.15,
+            ]
+          : [1.15, 1.15, 1.15],
+      negGamma: typeof parsed.negGamma === "number" ? parsed.negGamma : 1.05,
+      negBlack: typeof parsed.negBlack === "number" ? parsed.negBlack : 0,
+      negRoll: typeof parsed.negRoll === "number" ? parsed.negRoll : 30,
+      curveRgb: cloneCurve(parsed.curveRgb),
+      curveR: cloneCurve(parsed.curveR),
+      curveG: cloneCurve(parsed.curveG),
+      curveB: cloneCurve(parsed.curveB),
     };
   } catch {
     return { ...DEFAULT_PHOTO_EDIT };
@@ -142,7 +200,12 @@ export function hasColorEdits(edit: PhotoEditParams): boolean {
     Math.abs(edit.shadows) > 0.01 ||
     Math.abs(edit.contrast) > 0.01 ||
     Math.abs(edit.vibrance) > 0.01 ||
-    Boolean(edit.invert)
+    Boolean(edit.invert) ||
+    Boolean(edit.negEnabled) ||
+    isCurveModified(edit.curveRgb) ||
+    isCurveModified(edit.curveR) ||
+    isCurveModified(edit.curveG) ||
+    isCurveModified(edit.curveB)
   );
 }
 

@@ -51,6 +51,165 @@ struct PhotoEditParams {
     vibrance: f64,
     #[serde(default)]
     invert: bool,
+    #[serde(default)]
+    neg_enabled: bool,
+    #[serde(default = "default_neg_mode")]
+    neg_mode: String,
+    #[serde(default = "default_neg_base_rgb")]
+    neg_base_rgb: [f64; 3],
+    #[serde(default = "default_neg_d_low")]
+    neg_d_low: [f64; 3],
+    #[serde(default = "default_neg_d_high")]
+    neg_d_high: [f64; 3],
+    #[serde(default = "default_neg_gamma")]
+    neg_gamma: f64,
+    #[serde(default)]
+    neg_black: f64,
+    #[serde(default = "default_neg_roll")]
+    neg_roll: f64,
+    #[serde(default = "default_identity_curve")]
+    curve_rgb: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    curve_r: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    curve_g: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    curve_b: Vec<[f64; 2]>,
+}
+
+fn default_identity_curve() -> Vec<[f64; 2]> {
+    vec![[0.0, 0.0], [1.0, 1.0]]
+}
+
+fn normalize_curve_points(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut cleaned: Vec<[f64; 2]> = pts
+        .iter()
+        .map(|p| [p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0)])
+        .collect();
+    cleaned.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal));
+    let mut deduped: Vec<[f64; 2]> = Vec::with_capacity(cleaned.len());
+    for p in cleaned {
+        if let Some(last) = deduped.last_mut() {
+            if (p[0] - last[0]).abs() < 1e-4 {
+                last[1] = p[1];
+                continue;
+            }
+        }
+        deduped.push(p);
+    }
+    if deduped.len() < 2 {
+        return default_identity_curve();
+    }
+    deduped
+}
+
+fn is_curve_modified(pts: &[[f64; 2]]) -> bool {
+    if pts.len() < 2 {
+        return false;
+    }
+    if pts.len() == 2 {
+        return (pts[0][0] - 0.0).abs() > 0.002
+            || (pts[0][1] - 0.0).abs() > 0.002
+            || (pts[1][0] - 1.0).abs() > 0.002
+            || (pts[1][1] - 1.0).abs() > 0.002;
+    }
+    true
+}
+
+/// Fritsch–Carlson monotone cubic Hermite spline evaluation (no overshoot/reversal).
+fn eval_monotone_curve(x_in: f64, raw_pts: &[[f64; 2]]) -> f64 {
+    let pts = normalize_curve_points(raw_pts);
+    let n = pts.len();
+    let x = x_in.clamp(0.0, 1.0);
+    if x <= pts[0][0] {
+        return pts[0][1];
+    }
+    if x >= pts[n - 1][0] {
+        return pts[n - 1][1];
+    }
+    if n == 2 {
+        let dx = (pts[1][0] - pts[0][0]).max(1e-6);
+        let t = (x - pts[0][0]) / dx;
+        return (pts[0][1] + t * (pts[1][1] - pts[0][1])).clamp(0.0, 1.0);
+    }
+
+    let mut dxs = vec![0.0; n - 1];
+    let mut slopes = vec![0.0; n - 1];
+    for i in 0..(n - 1) {
+        let dx = (pts[i + 1][0] - pts[i][0]).max(1e-6);
+        dxs[i] = dx;
+        slopes[i] = (pts[i + 1][1] - pts[i][1]) / dx;
+    }
+
+    let mut m = vec![0.0; n];
+    m[0] = slopes[0];
+    m[n - 1] = slopes[n - 2];
+    for i in 1..(n - 1) {
+        if slopes[i - 1] * slopes[i] <= 0.0 {
+            m[i] = 0.0;
+        } else {
+            m[i] = (slopes[i - 1] + slopes[i]) * 0.5;
+        }
+    }
+
+    for i in 0..(n - 1) {
+        if slopes[i].abs() < 1e-8 {
+            m[i] = 0.0;
+            m[i + 1] = 0.0;
+        } else {
+            let a = m[i] / slopes[i];
+            let b = m[i + 1] / slopes[i];
+            let sum_sq = a * a + b * b;
+            if sum_sq > 9.0 {
+                let tau = 3.0 / sum_sq.sqrt();
+                m[i] = tau * a * slopes[i];
+                m[i + 1] = tau * b * slopes[i];
+            }
+        }
+    }
+
+    let mut seg = 0usize;
+    for i in 0..(n - 1) {
+        if x >= pts[i][0] && x <= pts[i + 1][0] {
+            seg = i;
+            break;
+        }
+    }
+    let h = dxs[seg];
+    let t = (x - pts[seg][0]) / h;
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+    let h10 = t3 - 2.0 * t2 + t;
+    let h01 = -2.0 * t3 + 3.0 * t2;
+    let h11 = t3 - t2;
+
+    (h00 * pts[seg][1] + h10 * h * m[seg] + h01 * pts[seg + 1][1] + h11 * h * m[seg + 1])
+        .clamp(0.0, 1.0)
+}
+
+fn default_neg_mode() -> String {
+    "color".to_string()
+}
+
+fn default_neg_base_rgb() -> [f64; 3] {
+    [0.85, 0.55, 0.35]
+}
+
+fn default_neg_d_low() -> [f64; 3] {
+    [0.02, 0.02, 0.02]
+}
+
+fn default_neg_d_high() -> [f64; 3] {
+    [1.15, 1.15, 1.15]
+}
+
+fn default_neg_gamma() -> f64 {
+    1.05
+}
+
+fn default_neg_roll() -> f64 {
+    30.0
 }
 
 fn default_one() -> f64 {
@@ -259,26 +418,94 @@ fn eval_tone_curve(x: f64, exposure: f64, highlights: f64, shadows: f64, contras
 }
 
 fn apply_color_grade(rgb: &mut RgbImage, edit: &PhotoEditParams) {
+    let has_neg = edit.neg_enabled;
+    let is_neg_bw = has_neg && edit.neg_mode.eq_ignore_ascii_case("bw");
+    let has_curve = is_curve_modified(&edit.curve_rgb)
+        || is_curve_modified(&edit.curve_r)
+        || is_curve_modified(&edit.curve_g)
+        || is_curve_modified(&edit.curve_b);
     let has_tone = edit.invert
+        || has_neg
+        || has_curve
         || edit.exposure.abs() > 0.005
         || edit.highlights.abs() > 0.01
         || edit.shadows.abs() > 0.01
         || edit.contrast.abs() > 0.01;
-    let has_color =
-        edit.temperature.abs() > 0.01 || edit.tint.abs() > 0.01 || edit.vibrance.abs() > 0.01;
+    let has_color = is_neg_bw
+        || edit.temperature.abs() > 0.01
+        || edit.tint.abs() > 0.01
+        || edit.vibrance.abs() > 0.01;
     if !has_tone && !has_color {
         return;
     }
 
-    let mut lut = [0.0f64; 256];
-    for (i, slot) in lut.iter_mut().enumerate() {
+    let mut lut_r = [0.0f64; 256];
+    let mut lut_g = [0.0f64; 256];
+    let mut lut_b = [0.0f64; 256];
+    for i in 0..256 {
         let raw = i as f64 / 255.0;
-        let x = if edit.invert { 1.0 - raw } else { raw };
-        *slot = if has_tone {
-            eval_tone_curve(x, edit.exposure, edit.highlights, edit.shadows, edit.contrast)
+        let (xr, xg, xb) = if has_neg {
+            (
+                crate::negative::eval_negative_channel(
+                    raw,
+                    edit.neg_base_rgb[0],
+                    edit.neg_d_low[0],
+                    edit.neg_d_high[0],
+                    edit.neg_gamma,
+                    edit.neg_black,
+                    edit.neg_roll,
+                ),
+                crate::negative::eval_negative_channel(
+                    raw,
+                    edit.neg_base_rgb[1],
+                    edit.neg_d_low[1],
+                    edit.neg_d_high[1],
+                    edit.neg_gamma,
+                    edit.neg_black,
+                    edit.neg_roll,
+                ),
+                crate::negative::eval_negative_channel(
+                    raw,
+                    edit.neg_base_rgb[2],
+                    edit.neg_d_low[2],
+                    edit.neg_d_high[2],
+                    edit.neg_gamma,
+                    edit.neg_black,
+                    edit.neg_roll,
+                ),
+            )
+        } else if edit.invert {
+            (1.0 - raw, 1.0 - raw, 1.0 - raw)
         } else {
-            x
+            (raw, raw, raw)
         };
+
+        let mut tr = if has_tone {
+            eval_tone_curve(xr, edit.exposure, edit.highlights, edit.shadows, edit.contrast)
+        } else {
+            xr
+        };
+        let mut tg = if has_tone {
+            eval_tone_curve(xg, edit.exposure, edit.highlights, edit.shadows, edit.contrast)
+        } else {
+            xg
+        };
+        let mut tb = if has_tone {
+            eval_tone_curve(xb, edit.exposure, edit.highlights, edit.shadows, edit.contrast)
+        } else {
+            xb
+        };
+        if has_curve {
+            tr = eval_monotone_curve(tr, &edit.curve_rgb);
+            tg = eval_monotone_curve(tg, &edit.curve_rgb);
+            tb = eval_monotone_curve(tb, &edit.curve_rgb);
+            tr = eval_monotone_curve(tr, &edit.curve_r);
+            tg = eval_monotone_curve(tg, &edit.curve_g);
+            tb = eval_monotone_curve(tb, &edit.curve_b);
+        }
+        lut_r[i] = tr;
+        lut_g[i] = tg;
+        lut_b[i] = tb;
     }
 
     let temp = edit.temperature / 100.0;
@@ -286,12 +513,16 @@ fn apply_color_grade(rgb: &mut RgbImage, edit: &PhotoEditParams) {
     let r_gain = (1.0 + temp * 0.18 + tint * 0.08).clamp(0.5, 1.6);
     let g_gain = (1.0 - tint * 0.14).clamp(0.5, 1.6);
     let b_gain = (1.0 - temp * 0.18 + tint * 0.08).clamp(0.5, 1.6);
-    let sat = (1.0 + (edit.vibrance / 100.0) * 0.85).clamp(0.0, 2.0);
+    let sat = if is_neg_bw {
+        0.0
+    } else {
+        (1.0 + (edit.vibrance / 100.0) * 0.85).clamp(0.0, 2.0)
+    };
 
     for pixel in rgb.pixels_mut() {
-        let mut r = lut[pixel.0[0] as usize];
-        let mut g = lut[pixel.0[1] as usize];
-        let mut b = lut[pixel.0[2] as usize];
+        let mut r = lut_r[pixel.0[0] as usize];
+        let mut g = lut_g[pixel.0[1] as usize];
+        let mut b = lut_b[pixel.0[2] as usize];
 
         if has_color {
             r = (r * r_gain).clamp(0.0, 1.0);
@@ -324,6 +555,30 @@ pub struct ColorGradePatch {
     pub vibrance: f64,
     #[serde(default)]
     pub invert: bool,
+    #[serde(default)]
+    pub neg_enabled: bool,
+    #[serde(default = "default_neg_mode")]
+    pub neg_mode: String,
+    #[serde(default = "default_neg_base_rgb")]
+    pub neg_base_rgb: [f64; 3],
+    #[serde(default = "default_neg_d_low")]
+    pub neg_d_low: [f64; 3],
+    #[serde(default = "default_neg_d_high")]
+    pub neg_d_high: [f64; 3],
+    #[serde(default = "default_neg_gamma")]
+    pub neg_gamma: f64,
+    #[serde(default)]
+    pub neg_black: f64,
+    #[serde(default = "default_neg_roll")]
+    pub neg_roll: f64,
+    #[serde(default = "default_identity_curve")]
+    pub curve_rgb: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    pub curve_r: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    pub curve_g: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    pub curve_b: Vec<[f64; 2]>,
 }
 
 pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String> {
@@ -441,6 +696,18 @@ pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String
         contrast,
         vibrance,
         invert: false,
+        neg_enabled: false,
+        neg_mode: default_neg_mode(),
+        neg_base_rgb: default_neg_base_rgb(),
+        neg_d_low: default_neg_d_low(),
+        neg_d_high: default_neg_d_high(),
+        neg_gamma: default_neg_gamma(),
+        neg_black: 0.0,
+        neg_roll: default_neg_roll(),
+        curve_rgb: default_identity_curve(),
+        curve_r: default_identity_curve(),
+        curve_g: default_identity_curve(),
+        curve_b: default_identity_curve(),
     })
 }
 
@@ -1336,4 +1603,34 @@ pub fn render_paper_layout(
     }
 
     Ok(opts.output_path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tone_curve_identity_lifted_black_and_monotone_s_curve() {
+        let id = default_identity_curve();
+        assert!(!is_curve_modified(&id));
+        for i in 0..=10 {
+            let x = i as f64 / 10.0;
+            assert!((eval_monotone_curve(x, &id) - x).abs() < 1e-6);
+        }
+
+        let lifted = vec![[0.0, 0.12], [0.5, 0.5], [1.0, 0.96]];
+        assert!(is_curve_modified(&lifted));
+        assert!((eval_monotone_curve(0.0, &lifted) - 0.12).abs() < 1e-6);
+        assert!((eval_monotone_curve(1.0, &lifted) - 0.96).abs() < 1e-6);
+
+        let s_curve = vec![[0.0, 0.0], [0.25, 0.18], [0.75, 0.84], [1.0, 1.0]];
+        let mut prev = -1.0;
+        for i in 0..=50 {
+            let x = i as f64 / 50.0;
+            let y = eval_monotone_curve(x, &s_curve);
+            assert!((0.0..=1.0).contains(&y));
+            assert!(y + 1e-6 >= prev, "non-monotonic at x={x}: {y} < {prev}");
+            prev = y;
+        }
+    }
 }

@@ -36,10 +36,12 @@ import {
   PanelLeft,
   PanelRight,
   Pencil,
+  Pipette,
   Play,
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Undo2,
   X,
@@ -50,6 +52,8 @@ import ColorGradeFilter from "./ColorGradeFilter";
 import WindowControls from "./WindowControls";
 import ProSlider from "./ProSlider";
 import HistogramChart from "./HistogramChart";
+import ToneCurveEditor from "./ToneCurveEditor";
+import { isCurveModified } from "../utils/toneCurve";
 import Filmstrip from "./Filmstrip";
 import ContactSheet from "./ContactSheet";
 import CollectionPickerModal from "./CollectionPickerModal";
@@ -115,6 +119,8 @@ interface UndoEntry {
 }
 
 const BLACK_ARROW_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 18.5 L8.6 14.4 L11.8 21 L14.2 19.8 L11 13.3 L16.8 13.3 Z' fill='%23111113' stroke='%23E5E5EA' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E") 4 2, default`;
+
+const EYEDROPPER_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M3 21l3.6-.9L17.2 9.5a2.1 2.1 0 0 0-3-3L3.6 17.1 3 21z' fill='%2318181D' stroke='%23FFFFFF' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpath d='M12.5 7.2l4.3 4.3' stroke='%23E8A849' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='3' cy='21' r='1.3' fill='%23E8A849' stroke='%23111113' stroke-width='0.6'/%3E%3C/svg%3E") 3 21, crosshair`;
 
 const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }[] = [
   {
@@ -213,7 +219,22 @@ export default function Workbench({
     () => loadAppSettings().defaultBottomPanel
   );
   const [editTab, setEditTab] = useState<"color" | "geometry">("color");
+  const [editSections, setEditSections] = useState<{
+    basic: boolean;
+    curve: boolean;
+    negative: boolean;
+    sync: boolean;
+  }>({
+    basic: true,
+    curve: false,
+    negative: false,
+    sync: false,
+  });
+  const toggleEditSection = (key: "basic" | "curve" | "negative" | "sync") =>
+    setEditSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [autoBusy, setAutoBusy] = useState(false);
+  const [negBusy, setNegBusy] = useState(false);
+  const [negSampling, setNegSampling] = useState(false);
   const [orientBusy, setOrientBusy] = useState(false);
   const [orientProgress, setOrientProgress] = useState<{ done: number; total: number } | null>(
     null
@@ -944,6 +965,18 @@ export default function Workbench({
         contrast: activeEdit.contrast,
         vibrance: activeEdit.vibrance,
         invert: activeEdit.invert,
+        negEnabled: activeEdit.negEnabled,
+        negMode: activeEdit.negMode,
+        negBaseRgb: activeEdit.negBaseRgb,
+        negDLow: activeEdit.negDLow,
+        negDHigh: activeEdit.negDHigh,
+        negGamma: activeEdit.negGamma,
+        negBlack: activeEdit.negBlack,
+        negRoll: activeEdit.negRoll,
+        curveRgb: activeEdit.curveRgb,
+        curveR: activeEdit.curveR,
+        curveG: activeEdit.curveG,
+        curveB: activeEdit.curveB,
       };
       const updated = await invoke<number>("sync_color_to_roll", {
         rollId: roll.id,
@@ -1104,6 +1137,11 @@ export default function Workbench({
     const onKeyDown = (e: KeyboardEvent) => {
       if (slideshowOpen) return;
       if (externalModalOpen) return;
+      if (negSampling && e.key === "Escape") {
+        e.preventDefault();
+        setNegSampling(false);
+        return;
+      }
       if (
         showExport ||
         showQuickSort ||
@@ -1374,6 +1412,7 @@ export default function Workbench({
     collectionPickerIds,
     slideshowOpen,
     externalModalOpen,
+    negSampling,
   ]);
 
   const comparePhotos = useMemo(() => {
@@ -1399,7 +1438,97 @@ export default function Workbench({
     });
   };
 
+  const handleAnalyzeNegative = useCallback(
+    async (
+      photo: PhotoItem,
+      manualBaseRgb?: [number, number, number],
+      modeOverride?: "color" | "bw"
+    ) => {
+      setNegBusy(true);
+      try {
+        const res = await invoke<{
+          baseRgb: [number, number, number];
+          dLow: [number, number, number];
+          dHigh: [number, number, number];
+        }>("analyze_negative_mask", {
+          photoId: photo.id,
+          baseRgb: manualBaseRgb ?? null,
+        });
+        commitPhotoEdit(photo, {
+          ...activeEdit,
+          invert: false,
+          negEnabled: true,
+          negMode: modeOverride ?? activeEdit.negMode,
+          negBaseRgb: res.baseRgb,
+          negDLow: res.dLow,
+          negDHigh: res.dHigh,
+        });
+        setSyncNotice(
+          manualBaseRgb
+            ? "已按选定片基色罩完成负片转正"
+            : "已自动识别橙色色罩并完成负片转正"
+        );
+        setTimeout(() => setSyncNotice(null), 2600);
+      } catch (err) {
+        setSyncNotice(`负片分析失败：${String(err)}`);
+        setTimeout(() => setSyncNotice(null), 3200);
+      } finally {
+        setNegBusy(false);
+        setNegSampling(false);
+      }
+    },
+    [activeEdit, commitPhotoEdit]
+  );
+
   const handleImagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 0 && negSampling && activePhoto && frameRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      const imgEl = frameRef.current.querySelector("img");
+      if (!imgEl) {
+        setNegSampling(false);
+        return;
+      }
+      const rect = imgEl.getBoundingClientRect();
+      const nx = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const ny = Math.max(0, Math.min(0.999, (e.clientY - rect.top) / Math.max(1, rect.height)));
+      setNegBusy(true);
+      invoke<{
+        baseRgb: [number, number, number];
+        dLow: [number, number, number];
+        dHigh: [number, number, number];
+      }>("sample_negative_base_at", {
+        photoId: activePhoto.id,
+        nx,
+        ny,
+        rotation: activePhoto.rotation,
+      })
+        .then((res) => {
+          commitPhotoEdit(activePhoto, {
+            ...activeEdit,
+            invert: false,
+            negEnabled: true,
+            negBaseRgb: res.baseRgb,
+            negDLow: res.dLow,
+            negDHigh: res.dHigh,
+          });
+          setSyncNotice(
+            `已采样片基 RGB(${Math.round(res.baseRgb[0] * 255)}, ${Math.round(
+              res.baseRgb[1] * 255
+            )}, ${Math.round(res.baseRgb[2] * 255)}) 并完成转正`
+          );
+          setTimeout(() => setSyncNotice(null), 3000);
+        })
+        .catch((err) => {
+          setSyncNotice(`吸管采样失败：${String(err)}`);
+          setTimeout(() => setSyncNotice(null), 3200);
+        })
+        .finally(() => {
+          setNegBusy(false);
+          setNegSampling(false);
+        });
+      return;
+    }
     if (e.button !== 0 || (editOpen && editTab === "geometry") || splitCompare !== "off") return;
     e.preventDefault();
     updateLoupeFromClient(e.clientX, e.clientY);
@@ -2228,11 +2357,22 @@ export default function Workbench({
             setLightsOut(false);
           }
         }}
-        style={loupeActive ? { cursor: BLACK_ARROW_CURSOR } : undefined}
+        style={
+          negSampling
+            ? { cursor: EYEDROPPER_CURSOR }
+            : loupeActive
+            ? { cursor: BLACK_ARROW_CURSOR }
+            : undefined
+        }
         className={`relative flex flex-1 items-center justify-center overflow-hidden transition-colors duration-300 ${
           lightsOut ? "bg-[#060608]" : "bg-[var(--bg-canvas)]"
         } ${gridMode ? "p-0" : "p-4"}`}
       >
+        {negSampling && !immersive && (
+          <div className="pointer-events-none absolute top-3 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#E8A849]/60 bg-black/85 px-4 py-1.5 text-[12px] font-medium text-[#F5D08A] shadow-xl backdrop-blur-md">
+            吸管采样模式：已临时还原原始负片，请点击底片边缘橙色片基（Esc 取消）
+          </div>
+        )}
         {!immersive && selectedIds.size > 0 && (
           <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3 py-1.5 text-[12px] shadow-2xl backdrop-blur-xl">
             <span className="tabular-nums font-medium text-[#0A84FF]">
@@ -2737,14 +2877,15 @@ export default function Workbench({
                         width: imgBox.w || undefined,
                         height: imgBox.h || undefined,
                         clipPath: showBefore || splitCompare === "curtain" ? undefined : clipInset,
-                        cursor:
-                          splitCompare === "curtain"
-                            ? "ew-resize"
-                            : inGeometryEdit
-                            ? "default"
-                            : loupeActive
-                            ? BLACK_ARROW_CURSOR
-                            : "default",
+                        cursor: negSampling
+                          ? EYEDROPPER_CURSOR
+                          : splitCompare === "curtain"
+                          ? "ew-resize"
+                          : inGeometryEdit
+                          ? "default"
+                          : loupeActive
+                          ? BLACK_ARROW_CURSOR
+                          : "default",
                       }}
                       className={`relative overflow-hidden rounded-sm shadow-2xl transition-[filter] duration-150 ${
                         !inGeometryEdit && loupeActive ? "brightness-[0.55]" : ""
@@ -2771,7 +2912,7 @@ export default function Workbench({
                           transform: showBefore
                             ? `translate(-50%, -50%) rotate(${activePhoto.rotation}deg)`
                             : `translate(-50%, -50%) rotate(${activePhoto.rotation + activeEdit.straighten}deg) scale(${sScale * flipX}, ${sScale * flipY})`,
-                          filter: showBefore ? undefined : colorFilterUrl,
+                          filter: showBefore || negSampling ? undefined : colorFilterUrl,
                         }}
                         className={`object-fill transition-opacity duration-150 ${
                           activePhoto.pickStatus === "rejected" ? "opacity-45" : "opacity-100"
@@ -3071,13 +3212,13 @@ export default function Workbench({
       {!immersive && editOpen && activePhoto && (
         <aside className="flex w-[288px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2.5">
-            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[#0B0B0D] p-0.5 text-[11.5px]">
+            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11.5px]">
               <button
                 onClick={() => setEditTab("color")}
                 className={`flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
                   editTab === "color"
-                    ? "metal-bevel bg-white/[0.12] text-[#F5F5F7]"
-                    : "text-[#7A7A82] hover:text-[var(--text-primary)]"
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <SlidersHorizontal className="h-3 w-3" strokeWidth={1.6} />
@@ -3087,8 +3228,8 @@ export default function Workbench({
                 onClick={() => setEditTab("geometry")}
                 className={`flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
                   editTab === "geometry"
-                    ? "metal-bevel bg-white/[0.12] text-[#F5F5F7]"
-                    : "text-[#7A7A82] hover:text-[var(--text-primary)]"
+                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Crop className="h-3 w-3" strokeWidth={1.6} />
@@ -3100,14 +3241,14 @@ export default function Workbench({
                 onClick={handleUndo}
                 disabled={undoStack.length === 0}
                 title="撤销上一步 (Ctrl+Z)"
-                className="flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-white/[0.04] text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)] disabled:opacity-25"
+                className="flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)] disabled:opacity-25"
               >
                 <Undo2 className="h-3 w-3" strokeWidth={1.6} />
               </button>
               <button
                 onClick={() => commitPhotoEdit(activePhoto, { ...DEFAULT_PHOTO_EDIT }, 0)}
                 disabled={!isPhotoEdited(activePhoto.rotation, activeEdit)}
-                className="rounded-md border border-[var(--border-subtle)] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[#E8A849] transition hover:bg-[var(--hover-bg)] disabled:opacity-30"
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[#E8A849] transition hover:bg-[var(--hover-bg)] disabled:opacity-30"
               >
                 复原
               </button>
@@ -3115,42 +3256,21 @@ export default function Workbench({
           </div>
 
           <div className="relative min-h-0 flex-1">
-          <div className="h-full space-y-3 overflow-y-auto px-4 py-3 pb-6">
+          <div className="h-full overflow-y-auto px-3.5 py-3 pb-6">
             {editTab === "color" ? (
-              <>
+              <div className="space-y-2.5">
                 <HistogramChart photoId={activePhoto.id} edit={activeEdit} />
 
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    disabled={autoBusy}
-                    title="自动分析曝光与白平衡，生成可撤销的基础优化参数（不改变胶片质感）"
-                    onClick={() => handleAutoEnhance(activePhoto)}
-                    className="metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11.5px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-45"
-                  >
-                    <ApertureAutoIcon className="h-3.5 w-3.5 text-[#E8A849]" />
-                    {autoBusy ? "分析中..." : "一键自动优化"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      commitPhotoEdit(activePhoto, {
-                        ...activeEdit,
-                        invert: !activeEdit.invert,
-                      })
-                    }
-                    title="用于负片扫描文件：一键反相还原正常色彩，也可做创意负片效果（支持导出）"
-                    aria-label="切换底片反相"
-                    className={`metal-bevel flex h-8 items-center justify-center gap-1.5 rounded-lg border text-[11.5px] font-medium transition ${
-                      activeEdit.invert
-                        ? "border-[#0A84FF]/70 bg-[#0A84FF]/20 text-[#64B5FF]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <Contrast className="h-3.5 w-3.5" />
-                    {activeEdit.invert ? "已反相" : "底片反相"}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={autoBusy}
+                  title="自动分析曝光与白平衡，生成可撤销的基础优化参数（不改变胶片质感）"
+                  onClick={() => handleAutoEnhance(activePhoto)}
+                  className="metal-bevel flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[#E8A849]/50 disabled:opacity-45"
+                >
+                  <ApertureAutoIcon className="h-3.5 w-3.5 text-[#E8A849]" />
+                  {autoBusy ? "分析中..." : "一键自动优化"}
+                </button>
 
                 {syncNotice && (
                   <div className="rounded-lg border border-[#34C759]/25 bg-[#34C759]/10 px-3 py-1.5 text-[11px] text-[#34C759]">
@@ -3158,113 +3278,496 @@ export default function Workbench({
                   </div>
                 )}
 
-                <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
-                  <div className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
-                    白平衡
-                  </div>
-                  <ProSlider
-                    label="色温"
-                    value={activeEdit.temperature}
-                    min={-100}
-                    max={100}
-                    step={1}
-                    trackGradient="linear-gradient(90deg, rgba(59,130,246,0.75) 0%, rgba(45,45,52,0.9) 50%, rgba(245,158,11,0.8) 100%)"
-                    onChange={(v) => setDraftEdit({ ...activeEdit, temperature: v })}
-                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, temperature: v })}
-                  />
-                  <ProSlider
-                    label="色调"
-                    value={activeEdit.tint}
-                    min={-100}
-                    max={100}
-                    step={1}
-                    trackGradient="linear-gradient(90deg, rgba(34,197,94,0.7) 0%, rgba(45,45,52,0.9) 50%, rgba(236,72,153,0.75) 100%)"
-                    onChange={(v) => setDraftEdit({ ...activeEdit, tint: v })}
-                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, tint: v })}
-                  />
-                </div>
+                <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                  {/* Layer 1: 基本（白平衡与光影） */}
+                  {(() => {
+                    const basicDirty =
+                      Math.abs(activeEdit.temperature) > 0.01 ||
+                      Math.abs(activeEdit.tint) > 0.01 ||
+                      Math.abs(activeEdit.exposure) > 0.005 ||
+                      Math.abs(activeEdit.highlights) > 0.01 ||
+                      Math.abs(activeEdit.shadows) > 0.01 ||
+                      Math.abs(activeEdit.contrast) > 0.01 ||
+                      Math.abs(activeEdit.vibrance) > 0.01;
+                    return (
+                      <div>
+                        <div className="flex items-center justify-between px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleEditSection("basic")}
+                            className="flex flex-1 items-center gap-1.5 text-left text-[12px] font-medium text-[var(--text-primary)]"
+                          >
+                            {editSections.basic ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            )}
+                            <span>基本（白平衡与光影）</span>
+                            {basicDirty && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#E8A849]" />
+                            )}
+                          </button>
+                          {basicDirty && (
+                            <button
+                              type="button"
+                              title="重置基本调色"
+                              onClick={() =>
+                                commitPhotoEdit(activePhoto, {
+                                  ...activeEdit,
+                                  temperature: 0,
+                                  tint: 0,
+                                  exposure: 0,
+                                  highlights: 0,
+                                  shadows: 0,
+                                  contrast: 0,
+                                  vibrance: 0,
+                                })
+                              }
+                              className="rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
+                            >
+                              重置
+                            </button>
+                          )}
+                        </div>
+                        {editSections.basic && (
+                          <div className="space-y-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)]/40 px-3 py-3">
+                            <ProSlider
+                              label="色温"
+                              value={activeEdit.temperature}
+                              min={-100}
+                              max={100}
+                              step={1}
+                              trackGradient="linear-gradient(90deg, rgba(59,130,246,0.75) 0%, rgba(45,45,52,0.9) 50%, rgba(245,158,11,0.8) 100%)"
+                              onChange={(v) => setDraftEdit({ ...activeEdit, temperature: v })}
+                              onCommit={(v) =>
+                                commitPhotoEdit(activePhoto, { ...activeEdit, temperature: v })
+                              }
+                            />
+                            <ProSlider
+                              label="色调"
+                              value={activeEdit.tint}
+                              min={-100}
+                              max={100}
+                              step={1}
+                              trackGradient="linear-gradient(90deg, rgba(34,197,94,0.7) 0%, rgba(45,45,52,0.9) 50%, rgba(236,72,153,0.75) 100%)"
+                              onChange={(v) => setDraftEdit({ ...activeEdit, tint: v })}
+                              onCommit={(v) =>
+                                commitPhotoEdit(activePhoto, { ...activeEdit, tint: v })
+                              }
+                            />
+                            <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                            <ProSlider
+                              label="曝光"
+                              value={activeEdit.exposure}
+                              min={-2}
+                              max={2}
+                              step={0.05}
+                              formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`}
+                              onChange={(v) => setDraftEdit({ ...activeEdit, exposure: v })}
+                              onCommit={(v) =>
+                                commitPhotoEdit(activePhoto, { ...activeEdit, exposure: v })
+                              }
+                            />
+                            <ProSlider
+                              label="高光"
+                              value={activeEdit.highlights}
+                              min={-100}
+                              max={100}
+                              step={1}
+                              onChange={(v) => setDraftEdit({ ...activeEdit, highlights: v })}
+                              onCommit={(v) =>
+                                commitPhotoEdit(activePhoto, { ...activeEdit, highlights: v })
+                              }
+                            />
+                            <ProSlider
+                              label="阴影"
+                              value={activeEdit.shadows}
+                              min={-100}
+                              max={100}
+                              step={1}
+                              onChange={(v) => setDraftEdit({ ...activeEdit, shadows: v })}
+                              onCommit={(v) =>
+                                commitPhotoEdit(activePhoto, { ...activeEdit, shadows: v })
+                              }
+                            />
+                            <ProSlider
+                              label="对比度"
+                              value={activeEdit.contrast}
+                              min={-100}
+                              max={100}
+                              step={1}
+                              onChange={(v) => setDraftEdit({ ...activeEdit, contrast: v })}
+                              onCommit={(v) =>
+                                commitPhotoEdit(activePhoto, { ...activeEdit, contrast: v })
+                              }
+                            />
+                            <ProSlider
+                              label="自然饱和度"
+                              value={activeEdit.vibrance}
+                              min={-100}
+                              max={100}
+                              step={1}
+                              onChange={(v) => setDraftEdit({ ...activeEdit, vibrance: v })}
+                              onCommit={(v) =>
+                                commitPhotoEdit(activePhoto, { ...activeEdit, vibrance: v })
+                              }
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
-                <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
-                  <div className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
-                    光影与色彩
-                  </div>
-                  <ProSlider
-                    label="曝光"
-                    value={activeEdit.exposure}
-                    min={-2}
-                    max={2}
-                    step={0.05}
-                    formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`}
-                    onChange={(v) => setDraftEdit({ ...activeEdit, exposure: v })}
-                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, exposure: v })}
-                  />
-                  <ProSlider
-                    label="高光"
-                    value={activeEdit.highlights}
-                    min={-100}
-                    max={100}
-                    step={1}
-                    onChange={(v) => setDraftEdit({ ...activeEdit, highlights: v })}
-                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, highlights: v })}
-                  />
-                  <ProSlider
-                    label="阴影"
-                    value={activeEdit.shadows}
-                    min={-100}
-                    max={100}
-                    step={1}
-                    onChange={(v) => setDraftEdit({ ...activeEdit, shadows: v })}
-                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, shadows: v })}
-                  />
-                  <ProSlider
-                    label="对比度"
-                    value={activeEdit.contrast}
-                    min={-100}
-                    max={100}
-                    step={1}
-                    onChange={(v) => setDraftEdit({ ...activeEdit, contrast: v })}
-                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, contrast: v })}
-                  />
-                  <ProSlider
-                    label="自然饱和度"
-                    value={activeEdit.vibrance}
-                    min={-100}
-                    max={100}
-                    step={1}
-                    onChange={(v) => setDraftEdit({ ...activeEdit, vibrance: v })}
-                    onCommit={(v) => commitPhotoEdit(activePhoto, { ...activeEdit, vibrance: v })}
-                  />
-                </div>
+                  {/* Layer 2: 色调曲线 */}
+                  {(() => {
+                    const curveDirty =
+                      isCurveModified(activeEdit.curveRgb) ||
+                      isCurveModified(activeEdit.curveR) ||
+                      isCurveModified(activeEdit.curveG) ||
+                      isCurveModified(activeEdit.curveB);
+                    return (
+                      <div>
+                        <div className="flex items-center justify-between px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleEditSection("curve")}
+                            className="flex flex-1 items-center gap-1.5 text-left text-[12px] font-medium text-[var(--text-primary)]"
+                          >
+                            {editSections.curve ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            )}
+                            <span>色调曲线</span>
+                            {curveDirty && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#E8A849]" />
+                            )}
+                          </button>
+                          {curveDirty && (
+                            <button
+                              type="button"
+                              title="重置全部通道曲线"
+                              onClick={() =>
+                                commitPhotoEdit(activePhoto, {
+                                  ...activeEdit,
+                                  curveRgb: [
+                                    [0, 0],
+                                    [1, 1],
+                                  ],
+                                  curveR: [
+                                    [0, 0],
+                                    [1, 1],
+                                  ],
+                                  curveG: [
+                                    [0, 0],
+                                    [1, 1],
+                                  ],
+                                  curveB: [
+                                    [0, 0],
+                                    [1, 1],
+                                  ],
+                                })
+                              }
+                              className="rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
+                            >
+                              重置
+                            </button>
+                          )}
+                        </div>
+                        {editSections.curve && (
+                          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)]/40 px-3 py-3">
+                            <ToneCurveEditor
+                              curveRgb={activeEdit.curveRgb}
+                              curveR={activeEdit.curveR}
+                              curveG={activeEdit.curveG}
+                              curveB={activeEdit.curveB}
+                              onChange={(ch, pts) => {
+                                const field =
+                                  ch === "rgb"
+                                    ? "curveRgb"
+                                    : ch === "r"
+                                    ? "curveR"
+                                    : ch === "g"
+                                    ? "curveG"
+                                    : "curveB";
+                                setDraftEdit({ ...activeEdit, [field]: pts });
+                              }}
+                              onCommit={(ch, pts) => {
+                                const field =
+                                  ch === "rgb"
+                                    ? "curveRgb"
+                                    : ch === "r"
+                                    ? "curveR"
+                                    : ch === "g"
+                                    ? "curveG"
+                                    : "curveB";
+                                commitPhotoEdit(activePhoto, { ...activeEdit, [field]: pts });
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
-                {!collection && (
-                  <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
-                    <div className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
-                      批量同步到当前项目（含反相，保留各自裁剪）
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
+                  {/* Layer 3: 负片去色罩（整合底片反相） */}
+                  {(() => {
+                    const negDirty = activeEdit.negEnabled || activeEdit.invert;
+                    return (
+                      <div>
+                        <div className="flex items-center justify-between px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleEditSection("negative")}
+                            className="flex flex-1 items-center gap-1.5 text-left text-[12px] font-medium text-[var(--text-primary)]"
+                          >
+                            {editSections.negative ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            )}
+                            <span>负片去色罩</span>
+                            {negDirty && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#E8A849]" />
+                            )}
+                          </button>
+                          {negDirty && (
+                            <button
+                              type="button"
+                              title="关闭负片反相与去色罩"
+                              onClick={() =>
+                                commitPhotoEdit(activePhoto, {
+                                  ...activeEdit,
+                                  negEnabled: false,
+                                  invert: false,
+                                })
+                              }
+                              className="rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
+                            >
+                              重置
+                            </button>
+                          )}
+                        </div>
+                        {editSections.negative && (
+                          <div className="space-y-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)]/40 px-3 py-3">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={negBusy}
+                                title="自动识别片基色罩，按 D = -log10(T / Tbase) 转正"
+                                onClick={() => handleAnalyzeNegative(activePhoto)}
+                                className="metal-bevel flex h-7 items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[#E8A849]/50 disabled:opacity-45"
+                              >
+                                <Sparkles className="h-3.5 w-3.5 text-[#E8A849]" strokeWidth={1.6} />
+                                {negBusy ? "分析中..." : "自动去色罩"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={negBusy}
+                                title="开启后点击底片边缘未曝光的橙色片基区域进行精准采样"
+                                onClick={() => setNegSampling((v) => !v)}
+                                className={`metal-bevel flex h-7 items-center justify-center gap-1 rounded-lg border text-[11.5px] font-medium transition disabled:opacity-45 ${
+                                  negSampling
+                                    ? "border-[#E8A849] bg-[#E8A849]/20 text-[#E8A849]"
+                                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                }`}
+                              >
+                                <Pipette className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                {negSampling ? "请点片基..." : "吸管采片基"}
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1">
+                              <button
+                                type="button"
+                                disabled={negBusy}
+                                onClick={() =>
+                                  handleAnalyzeNegative(activePhoto, [0.86, 0.56, 0.35], "color")
+                                }
+                                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 text-[11px] text-[var(--text-secondary)] transition hover:border-[#E8A849]/50 hover:text-[var(--text-primary)] disabled:opacity-45"
+                              >
+                                柯达暖橙
+                              </button>
+                              <button
+                                type="button"
+                                disabled={negBusy}
+                                onClick={() =>
+                                  handleAnalyzeNegative(activePhoto, [0.80, 0.58, 0.38], "color")
+                                }
+                                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 text-[11px] text-[var(--text-secondary)] transition hover:border-[#34C759]/50 hover:text-[var(--text-primary)] disabled:opacity-45"
+                              >
+                                富士绿调
+                              </button>
+                              <button
+                                type="button"
+                                disabled={negBusy}
+                                onClick={() =>
+                                  handleAnalyzeNegative(activePhoto, [0.88, 0.88, 0.88], "bw")
+                                }
+                                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 text-[11px] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-45"
+                              >
+                                黑白透明
+                              </button>
+                            </div>
+
+                            {activeEdit.negEnabled && (
+                              <div className="space-y-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        commitPhotoEdit(activePhoto, {
+                                          ...activeEdit,
+                                          negMode: "color",
+                                        })
+                                      }
+                                      className={`flex-1 rounded py-0.5 transition ${
+                                        activeEdit.negMode === "color"
+                                          ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                                          : "text-[var(--text-muted)]"
+                                      }`}
+                                    >
+                                      彩色负片
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        commitPhotoEdit(activePhoto, {
+                                          ...activeEdit,
+                                          negMode: "bw",
+                                        })
+                                      }
+                                      className={`flex-1 rounded py-0.5 transition ${
+                                        activeEdit.negMode === "bw"
+                                          ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                                          : "text-[var(--text-muted)]"
+                                      }`}
+                                    >
+                                      黑白负片
+                                    </button>
+                                  </div>
+                                  <span
+                                    title={`当前片基色罩 RGB(${Math.round(activeEdit.negBaseRgb[0] * 255)}, ${Math.round(activeEdit.negBaseRgb[1] * 255)}, ${Math.round(activeEdit.negBaseRgb[2] * 255)})`}
+                                    className="h-5 w-5 shrink-0 rounded border border-[var(--border-strong)]"
+                                    style={{
+                                      backgroundColor: `rgb(${Math.round(activeEdit.negBaseRgb[0] * 255)}, ${Math.round(activeEdit.negBaseRgb[1] * 255)}, ${Math.round(activeEdit.negBaseRgb[2] * 255)})`,
+                                    }}
+                                  />
+                                </div>
+
+                                <ProSlider
+                                  label="相纸反差"
+                                  value={activeEdit.negGamma}
+                                  min={0.6}
+                                  max={1.6}
+                                  step={0.05}
+                                  defaultValue={1.05}
+                                  formatValue={(v) => v.toFixed(2)}
+                                  onChange={(v) => setDraftEdit({ ...activeEdit, negGamma: v })}
+                                  onCommit={(v) =>
+                                    commitPhotoEdit(activePhoto, { ...activeEdit, negGamma: v })
+                                  }
+                                />
+                                <ProSlider
+                                  label="黑场密度"
+                                  value={activeEdit.negBlack}
+                                  min={-0.25}
+                                  max={0.25}
+                                  step={0.01}
+                                  defaultValue={0}
+                                  formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`}
+                                  onChange={(v) => setDraftEdit({ ...activeEdit, negBlack: v })}
+                                  onCommit={(v) =>
+                                    commitPhotoEdit(activePhoto, { ...activeEdit, negBlack: v })
+                                  }
+                                />
+                                <ProSlider
+                                  label="高光柔化"
+                                  value={activeEdit.negRoll}
+                                  min={0}
+                                  max={100}
+                                  step={1}
+                                  defaultValue={30}
+                                  formatValue={(v) => `${Math.round(v)}%`}
+                                  onChange={(v) => setDraftEdit({ ...activeEdit, negRoll: v })}
+                                  onCommit={(v) =>
+                                    commitPhotoEdit(activePhoto, { ...activeEdit, negRoll: v })
+                                  }
+                                />
+                              </div>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                commitPhotoEdit(activePhoto, {
+                                  ...activeEdit,
+                                  invert: !activeEdit.invert,
+                                  negEnabled: !activeEdit.invert ? false : activeEdit.negEnabled,
+                                })
+                              }
+                              title="线性反相（适合黑白片或创意反相，不去除橙色色罩）"
+                              className={`flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border text-[11px] font-medium transition ${
+                                activeEdit.invert
+                                  ? "border-[#0A84FF]/70 bg-[#0A84FF]/20 text-[#64B5FF]"
+                                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <Contrast className="h-3.5 w-3.5" />
+                              {activeEdit.invert ? "已开启简易线性反相" : "简易线性反相（黑白/创意）"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Layer 4: 同步到当前项目 */}
+                  {!collection && (
+                    <div>
                       <button
                         type="button"
-                        disabled={counts.picked === 0}
-                        title="将当前调色参数同步给已标记精选的照片"
-                        onClick={() => handleSyncColorToRoll("picked")}
-                        className="metal-bevel rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] disabled:opacity-30"
+                        onClick={() => toggleEditSection("sync")}
+                        className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-[12px] font-medium text-[var(--text-primary)]"
                       >
-                        精选片 ({counts.picked})
+                        {editSections.sync ? (
+                          <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                        )}
+                        <span>同步到当前项目</span>
                       </button>
-                      <button
-                        type="button"
-                        title="将当前调色参数同步给项目内全部照片"
-                        onClick={() => handleSyncColorToRoll("all")}
-                        className="metal-bevel rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-                      >
-                        全部 ({counts.all})
-                      </button>
+                      {editSections.sync && (
+                        <div className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)]/40 px-3 py-3">
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            同步基本调色、曲线与负片去色罩（保留各图裁剪）
+                          </p>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={counts.picked === 0}
+                              onClick={() => handleSyncColorToRoll("picked")}
+                              className="metal-bevel rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-30"
+                            >
+                              精选片 ({counts.picked})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSyncColorToRoll("all")}
+                              className="metal-bevel rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+                            >
+                              全部 ({counts.all})
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
-              </>
+                  )}
+                </div>
+              </div>
             ) : (
-              <>
+              <div className="space-y-3">
             {!collection && (
               <button
                 type="button"
@@ -3376,7 +3879,7 @@ export default function Workbench({
                 拖动照片上的白框四角或内部即可重新构图；双击任意滑块名称或数值可单项归零。
               </p>
             </div>
-              </>
+              </div>
             )}
           </div>
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--bg-chrome)] to-transparent" />

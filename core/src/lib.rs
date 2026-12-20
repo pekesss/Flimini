@@ -1,6 +1,7 @@
 mod cache;
 mod export;
 mod library;
+mod negative;
 mod orientation;
 mod watermark;
 
@@ -848,11 +849,14 @@ async fn append_folders_to_roll(
                 + 1;
 
             let mut folder_added = 0usize;
+            let now_ts = Utc::now().to_rfc3339();
             {
                 let mut insert_stmt = tx
                     .prepare(
-                        "INSERT INTO photos (id, roll_id, file_path, file_name, file_ext, file_size, frame_index)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        "INSERT INTO photos (
+                            id, roll_id, file_path, file_name, file_ext, file_size,
+                            frame_index, pick_status, rating, rotation, created_at
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'unflagged', 0, 0, ?8)",
                     )
                     .map_err(|e| e.to_string())?;
                 for file in final_files {
@@ -869,6 +873,7 @@ async fn append_folders_to_roll(
                             file.ext,
                             file.size as i64,
                             next_frame,
+                            now_ts,
                         ])
                         .map_err(|e| e.to_string())?;
                     warm_items.push((pid, PathBuf::from(file.path)));
@@ -968,8 +973,10 @@ async fn open_temp_photos(
             {
                 let mut stmt = tx
                     .prepare(
-                        "INSERT INTO photos (id, roll_id, file_path, file_name, file_ext, file_size, frame_index)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        "INSERT INTO photos (
+                            id, roll_id, file_path, file_name, file_ext, file_size,
+                            frame_index, pick_status, rating, rotation, created_at
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'unflagged', 0, 0, ?8)",
                     )
                     .map_err(|e| e.to_string())?;
                 for (idx, (p, fname, ext, fsize)) in valid_files.iter().enumerate() {
@@ -982,6 +989,7 @@ async fn open_temp_photos(
                         ext,
                         *fsize as i64,
                         (idx + 1) as i64,
+                        now,
                     ])
                     .map_err(|e| e.to_string())?;
                     formats_set.insert(ext.clone());
@@ -1451,6 +1459,18 @@ fn sync_color_to_roll(
             obj.insert("contrast".into(), serde_json::json!(color.contrast));
             obj.insert("vibrance".into(), serde_json::json!(color.vibrance));
             obj.insert("invert".into(), serde_json::json!(color.invert));
+            obj.insert("negEnabled".into(), serde_json::json!(color.neg_enabled));
+            obj.insert("negMode".into(), serde_json::json!(color.neg_mode));
+            obj.insert("negBaseRgb".into(), serde_json::json!(color.neg_base_rgb));
+            obj.insert("negDLow".into(), serde_json::json!(color.neg_d_low));
+            obj.insert("negDHigh".into(), serde_json::json!(color.neg_d_high));
+            obj.insert("negGamma".into(), serde_json::json!(color.neg_gamma));
+            obj.insert("negBlack".into(), serde_json::json!(color.neg_black));
+            obj.insert("negRoll".into(), serde_json::json!(color.neg_roll));
+            obj.insert("curveRgb".into(), serde_json::json!(color.curve_rgb));
+            obj.insert("curveR".into(), serde_json::json!(color.curve_r));
+            obj.insert("curveG".into(), serde_json::json!(color.curve_g));
+            obj.insert("curveB".into(), serde_json::json!(color.curve_b));
             let merged = serde_json::Value::Object(obj).to_string();
             update_stmt
                 .execute(params![merged, pid])
@@ -2605,6 +2625,46 @@ fn relocate_roll_folder(
     })
 }
 
+#[tauri::command]
+fn analyze_negative_mask(
+    state: State<'_, AppDb>,
+    photo_id: String,
+    base_rgb: Option<[f64; 3]>,
+) -> Result<negative::NegativeAnalysis, String> {
+    let file_path: String = {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT file_path FROM photos WHERE id = ?1",
+            params![photo_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("未找到照片记录: {e}"))?
+    };
+    negative::analyze_negative_scan(Path::new(&file_path), base_rgb)
+}
+
+#[tauri::command]
+fn sample_negative_base_at(
+    state: State<'_, AppDb>,
+    photo_id: String,
+    nx: f64,
+    ny: f64,
+    rotation: i64,
+) -> Result<negative::NegativeAnalysis, String> {
+    let file_path: String = {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT file_path FROM photos WHERE id = ?1",
+            params![photo_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("未找到照片记录: {e}"))?
+    };
+    let path = Path::new(&file_path);
+    let base_rgb = negative::sample_base_at_normalized(path, nx, ny, rotation)?;
+    negative::analyze_negative_scan(path, Some(base_rgb))
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DroppedPathsResult {
@@ -2751,7 +2811,9 @@ pub fn run() {
             classify_dropped_paths,
             reveal_in_explorer,
             check_roll_missing_folders,
-            relocate_roll_folder
+            relocate_roll_folder,
+            analyze_negative_mask,
+            sample_negative_base_at
         ])
         .run(tauri::generate_context!())
         .expect("error while running Flimini");

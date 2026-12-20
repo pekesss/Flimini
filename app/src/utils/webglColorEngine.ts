@@ -1,143 +1,7 @@
 import { PhotoEditParams } from "../types";
-import { evalMonotoneCurve, isCurveModified } from "./toneCurve";
+import { computeWhiteBalanceGains, evalColorPipelineLutUint8 } from "./colorPipeline";
 
-/** 1:1 mirror of core/src/negative.rs::srgb_to_linear */
-function srgbToLinear(v: number): number {
-  const x = Math.max(0, Math.min(1, v));
-  return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
-}
-
-/** 1:1 mirror of core/src/negative.rs::eval_negative_channel */
-function evalNegativeChannel(
-  rawSrgb: number,
-  baseSrgb: number,
-  dLow: number,
-  dHigh: number,
-  gamma: number,
-  blackOffset: number,
-  highlightRoll: number
-): number {
-  const lin = Math.max(srgbToLinear(rawSrgb), 1e-5);
-  const baseLin = Math.max(srgbToLinear(baseSrgb), 1e-4);
-  const transmittance = Math.max(1e-4, Math.min(2.0, lin / baseLin));
-  const density = -Math.log10(transmittance);
-
-  const span = Math.max(dHigh - dLow, 0.08);
-  const low = dLow + blackOffset;
-  let u = Math.max(0, Math.min(1, (density - low) / span));
-
-  const g = Math.max(0.55, Math.min(1.8, gamma));
-  u = Math.pow(u, g);
-
-  const roll = Math.max(0, Math.min(1, highlightRoll / 100));
-  if (roll > 0.01 && u > 0.72) {
-    const t = (u - 0.72) / 0.28;
-    const shoulder = 1 - Math.pow(1 - t, 1 + roll * 1.45);
-    u = 0.72 + 0.28 * shoulder;
-  }
-
-  return Math.max(0, Math.min(1, u));
-}
-
-function evalToneCurve(
-  x: number,
-  exposure: number,
-  highlights: number,
-  shadows: number,
-  contrast: number
-): number {
-  let v = x * Math.pow(2, Math.max(-2, Math.min(2, exposure)));
-  v = Math.max(0, Math.min(1, v));
-  if (Math.abs(shadows) > 0.01) {
-    v += (shadows / 100) * 1.9 * v * Math.pow(1 - v, 2.4);
-  }
-  if (Math.abs(highlights) > 0.01) {
-    v += (highlights / 100) * 1.9 * (1 - v) * Math.pow(v, 2.4);
-  }
-  v = Math.max(0, Math.min(1, v));
-  if (Math.abs(contrast) > 0.01) {
-    const c = 1 + (contrast / 100) * 0.65;
-    v = Math.max(0, Math.min(1, (v - 0.5) * c + 0.5));
-  }
-  return v;
-}
-
-/**
- * Generates a 256×1 RGBA8 1D LUT texture matching core/src/export.rs::apply_color_grade 1:1.
- * Includes optical-density negative inversion, basic tone curve, and 4-channel monotone cubic spline.
- */
-export function evalColorPipelineLut(edit: PhotoEditParams): Uint8Array {
-  const lut = new Uint8Array(256 * 4);
-  const hasCurve =
-    isCurveModified(edit.curveRgb) ||
-    isCurveModified(edit.curveR) ||
-    isCurveModified(edit.curveG) ||
-    isCurveModified(edit.curveB);
-
-  for (let i = 0; i < 256; i++) {
-    const raw = i / 255;
-    const baseR = edit.negEnabled
-      ? evalNegativeChannel(
-          raw,
-          edit.negBaseRgb[0],
-          edit.negDLow[0],
-          edit.negDHigh[0],
-          edit.negGamma,
-          edit.negBlack,
-          edit.negRoll
-        )
-      : edit.invert
-      ? 1 - raw
-      : raw;
-    const baseG = edit.negEnabled
-      ? evalNegativeChannel(
-          raw,
-          edit.negBaseRgb[1],
-          edit.negDLow[1],
-          edit.negDHigh[1],
-          edit.negGamma,
-          edit.negBlack,
-          edit.negRoll
-        )
-      : edit.invert
-      ? 1 - raw
-      : raw;
-    const baseB = edit.negEnabled
-      ? evalNegativeChannel(
-          raw,
-          edit.negBaseRgb[2],
-          edit.negDLow[2],
-          edit.negDHigh[2],
-          edit.negGamma,
-          edit.negBlack,
-          edit.negRoll
-        )
-      : edit.invert
-      ? 1 - raw
-      : raw;
-
-    let tr = evalToneCurve(baseR, edit.exposure, edit.highlights, edit.shadows, edit.contrast);
-    let tg = evalToneCurve(baseG, edit.exposure, edit.highlights, edit.shadows, edit.contrast);
-    let tb = evalToneCurve(baseB, edit.exposure, edit.highlights, edit.shadows, edit.contrast);
-
-    if (hasCurve) {
-      tr = evalMonotoneCurve(tr, edit.curveRgb);
-      tg = evalMonotoneCurve(tg, edit.curveRgb);
-      tb = evalMonotoneCurve(tb, edit.curveRgb);
-      tr = evalMonotoneCurve(tr, edit.curveR);
-      tg = evalMonotoneCurve(tg, edit.curveG);
-      tb = evalMonotoneCurve(tb, edit.curveB);
-    }
-
-    const offset = i * 4;
-    lut[offset] = Math.max(0, Math.min(255, Math.round(tr * 255)));
-    lut[offset + 1] = Math.max(0, Math.min(255, Math.round(tg * 255)));
-    lut[offset + 2] = Math.max(0, Math.min(255, Math.round(tb * 255)));
-    lut[offset + 3] = 255;
-  }
-
-  return lut;
-}
+export { evalColorPipelineLutUint8 as evalColorPipelineLut };
 
 const VERT_SRC = `
 attribute vec2 a_pos;
@@ -211,8 +75,10 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 export class WebGLColorRenderer {
   private gl: WebGLRenderingContext;
   private program: WebGLProgram;
+  private quadBuf: WebGLBuffer | null;
   private imgTex: WebGLTexture;
   private lutTex: WebGLTexture;
+  private maxTexSize: number;
   private uWbGain: WebGLUniformLocation | null;
   private uVib: WebGLUniformLocation | null;
   private uIsBw: WebGLUniformLocation | null;
@@ -239,6 +105,7 @@ export class WebGLColorRenderer {
     }
     this.isWebGL2 = Boolean(gl2);
     this.gl = gl;
+    this.maxTexSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 4096;
 
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
@@ -264,6 +131,7 @@ export class WebGLColorRenderer {
        1,  1, 1, 0,
     ]);
     const buf = gl.createBuffer();
+    this.quadBuf = buf;
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
 
@@ -307,18 +175,38 @@ export class WebGLColorRenderer {
     const h = img.naturalHeight;
     if (w === 0 || h === 0) return false;
 
-    const canvas = gl.canvas as HTMLCanvasElement;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+    const maxDim = Math.min(this.maxTexSize, 2560);
+    let drawW = w;
+    let drawH = h;
+    if (w > maxDim || h > maxDim) {
+      const scale = maxDim / Math.max(w, h);
+      drawW = Math.max(1, Math.round(w * scale));
+      drawH = Math.max(1, Math.round(h * scale));
     }
-    gl.viewport(0, 0, w, h);
+
+    const canvas = gl.canvas as HTMLCanvasElement;
+    if (canvas.width !== drawW || canvas.height !== drawH) {
+      canvas.width = drawW;
+      canvas.height = drawH;
+    }
+    gl.viewport(0, 0, drawW, drawH);
 
     if (this.uploadedSrc !== srcKey) {
       try {
+        let uploadSource: TexImageSource = img;
+        if (w > this.maxTexSize || h > this.maxTexSize) {
+          const off = document.createElement("canvas");
+          off.width = drawW;
+          off.height = drawH;
+          const ctx = off.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, drawW, drawH);
+            uploadSource = off;
+          }
+        }
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.imgTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, uploadSource);
         this.uploadedSrc = srcKey;
       } catch {
         // SecurityError (CORS / asset protocol taint) — let caller fall back cleanly to SVG filter
@@ -326,16 +214,12 @@ export class WebGLColorRenderer {
       }
     }
 
-    const lut = evalColorPipelineLut(edit);
+    const lut = evalColorPipelineLutUint8(edit);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.lutTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
 
-    const temp = edit.temperature / 100;
-    const tint = edit.tint / 100;
-    const rGain = Math.max(0.5, Math.min(1.6, 1 + temp * 0.18 + tint * 0.08));
-    const gGain = Math.max(0.5, Math.min(1.6, 1 - tint * 0.14));
-    const bGain = Math.max(0.5, Math.min(1.6, 1 - temp * 0.18 + tint * 0.08));
+    const [rGain, gGain, bGain] = computeWhiteBalanceGains(edit.temperature, edit.tint);
     const vib = Math.max(-1, Math.min(1, edit.vibrance / 100));
     const isBw = edit.negEnabled && edit.negMode === "bw" ? 1.0 : 0.0;
 
@@ -349,6 +233,10 @@ export class WebGLColorRenderer {
 
   dispose() {
     const gl = this.gl;
+    if (this.quadBuf) {
+      gl.deleteBuffer(this.quadBuf);
+      this.quadBuf = null;
+    }
     gl.deleteTexture(this.imgTex);
     gl.deleteTexture(this.lutTex);
     gl.deleteProgram(this.program);

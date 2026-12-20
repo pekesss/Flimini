@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { PhotoEditParams } from "../types";
+import {
+  applyPerceptualVibrance,
+  computeWhiteBalanceGains,
+  evalColorPipelineLutFloat,
+} from "../utils/colorPipeline";
 
 interface HistogramChartProps {
   photoId: string;
@@ -19,29 +24,6 @@ interface HistogramData {
 
 const BINS = 64;
 
-function evalTone(
-  x: number,
-  exposure: number,
-  highlights: number,
-  shadows: number,
-  contrast: number
-): number {
-  let v = x * Math.pow(2, Math.max(-2, Math.min(2, exposure)));
-  v = Math.max(0, Math.min(1, v));
-  if (Math.abs(shadows) > 0.01) {
-    v += (shadows / 100) * 1.9 * v * Math.pow(1 - v, 2.4);
-  }
-  if (Math.abs(highlights) > 0.01) {
-    v += (highlights / 100) * 1.9 * (1 - v) * Math.pow(v, 2.4);
-  }
-  v = Math.max(0, Math.min(1, v));
-  if (Math.abs(contrast) > 0.01) {
-    const c = 1 + (contrast / 100) * 0.65;
-    v = Math.max(0, Math.min(1, (v - 0.5) * c + 0.5));
-  }
-  return v;
-}
-
 function buildAreaPath(bins: number[], width: number, height: number): string {
   if (bins.length === 0) return "";
   const stepX = width / (bins.length - 1);
@@ -55,8 +37,9 @@ function buildAreaPath(bins: number[], width: number, height: number): string {
   return d;
 }
 
-export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
+function HistogramChart({ photoId, edit }: HistogramChartProps) {
   const [rgbBytes, setRgbBytes] = useState<Uint8Array | null>(null);
+  const deferredEdit = useDeferredValue(edit);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,20 +64,12 @@ export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
   const hist = useMemo<HistogramData | null>(() => {
     if (!rgbBytes || rgbBytes.length < 3) return null;
 
-    const lut = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-      const raw = i / 255;
-      const base = edit.invert ? 1 - raw : raw;
-      lut[i] = evalTone(base, edit.exposure, edit.highlights, edit.shadows, edit.contrast);
-    }
-
-    const temp = edit.temperature / 100;
-    const tint = edit.tint / 100;
-    const rGain = Math.max(0.5, Math.min(1.6, 1 + temp * 0.18 + tint * 0.08));
-    const gGain = Math.max(0.5, Math.min(1.6, 1 - tint * 0.14));
-    const bGain = Math.max(0.5, Math.min(1.6, 1 - temp * 0.18 + tint * 0.08));
-    const vib = Math.max(-1, Math.min(1, edit.vibrance / 100));
-    const isBw = edit.negEnabled && edit.negMode === "bw";
+    const { lutR, lutG, lutB } = evalColorPipelineLutFloat(deferredEdit, 255);
+    const [rGain, gGain, bGain] = computeWhiteBalanceGains(
+      deferredEdit.temperature,
+      deferredEdit.tint
+    );
+    const isBw = deferredEdit.negEnabled && deferredEdit.negMode === "bw";
 
     const rBins = new Float32Array(BINS);
     const gBins = new Float32Array(BINS);
@@ -107,35 +82,11 @@ export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
     let chromaSum = 0;
 
     for (let i = 0; i + 2 < rgbBytes.length; i += 3) {
-      let r = Math.min(1, Math.max(0, lut[rgbBytes[i]] * rGain));
-      let g = Math.min(1, Math.max(0, lut[rgbBytes[i + 1]] * gGain));
-      let b = Math.min(1, Math.max(0, lut[rgbBytes[i + 2]] * bGain));
+      let r = Math.min(1, Math.max(0, lutR[rgbBytes[i]] * rGain));
+      let g = Math.min(1, Math.max(0, lutG[rgbBytes[i + 1]] * gGain));
+      let b = Math.min(1, Math.max(0, lutB[rgbBytes[i + 2]] * bGain));
 
-      if (isBw) {
-        const lum0 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        r = lum0;
-        g = lum0;
-        b = lum0;
-      } else if (Math.abs(vib) > 0.005) {
-        const lum0 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        let effSat: number;
-        if (vib > 0) {
-          const maxC0 = Math.max(r, g, b);
-          const minC0 = Math.min(r, g, b);
-          const satCur = (maxC0 - minC0) / Math.max(maxC0, 0.001);
-          const rg = Math.max(0, Math.min(1, (r - g) * 4.0));
-          const gb = Math.max(0, Math.min(1, (g - b) * 4.0));
-          const skin =
-            rg * gb * (1.0 - Math.max(0, Math.min(1, Math.abs((r - g) - (g - b) * 1.4) * 3.0)));
-          const skinProtect = 1.0 - 0.55 * skin;
-          effSat = 1.0 + vib * 0.95 * (1.0 - satCur * 0.78) * skinProtect;
-        } else {
-          effSat = Math.max(0, Math.min(1, 1.0 + vib * 0.85));
-        }
-        r = Math.min(1, Math.max(0, lum0 + (r - lum0) * effSat));
-        g = Math.min(1, Math.max(0, lum0 + (g - lum0) * effSat));
-        b = Math.min(1, Math.max(0, lum0 + (b - lum0) * effSat));
-      }
+      [r, g, b] = applyPerceptualVibrance(r, g, b, deferredEdit.vibrance, isBw);
 
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       const maxC = Math.max(r, g, b);
@@ -188,7 +139,7 @@ export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
       clipHigh: total > 0 && highClip / total > 0.03,
       isMono: total > 0 && chromaSum / total < 0.032,
     };
-  }, [rgbBytes, edit]);
+  }, [rgbBytes, deferredEdit]);
 
   const w = 248;
   const h = 76;
@@ -258,3 +209,5 @@ export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
     </div>
   );
 }
+
+export default React.memo(HistogramChart);

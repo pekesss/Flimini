@@ -118,7 +118,7 @@ interface FilmstripProps {
   onToggleCheck: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
 }
 
-export default function Filmstrip({
+function Filmstrip({
   photos,
   activeId,
   activeIndex,
@@ -200,3 +200,5 @@ export default function Filmstrip({
     </footer>
   );
 }
+
+export default React.memo(Filmstrip);

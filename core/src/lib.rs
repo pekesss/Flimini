@@ -2568,7 +2568,7 @@ fn check_roll_missing_folders(
             total_count,
         })
         .collect();
-    result.sort_by(|a, b| a.folder_path.to_lowercase().cmp(&b.folder_path.to_lowercase()));
+    result.sort_by_key(|a| a.folder_path.to_lowercase());
     Ok(result)
 }
 
@@ -2738,7 +2738,7 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
         }
         cmd.spawn()
             .map_err(|e| format!("打开资源管理器失败：{e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]

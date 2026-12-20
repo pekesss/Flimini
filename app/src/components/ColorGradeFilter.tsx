@@ -55,10 +55,10 @@ function evalToneCurve(
   let v = x * Math.pow(2, Math.max(-2, Math.min(2, exposure)));
   v = Math.max(0, Math.min(1, v));
   if (Math.abs(shadows) > 0.01) {
-    v += (shadows / 100) * 0.35 * Math.pow(1 - v, 2.2);
+    v += (shadows / 100) * 1.9 * v * Math.pow(1 - v, 2.4);
   }
   if (Math.abs(highlights) > 0.01) {
-    v += (highlights / 100) * 0.35 * Math.pow(v, 2.2);
+    v += (highlights / 100) * 1.9 * (1 - v) * Math.pow(v, 2.4);
   }
   v = Math.max(0, Math.min(1, v));
   if (Math.abs(contrast) > 0.01) {
@@ -179,7 +179,7 @@ export default function ColorGradeFilter({ id, edit }: ColorGradeFilterProps) {
 
   const satValue = useMemo(() => {
     if (edit.negEnabled && edit.negMode === "bw") return "0";
-    return Math.max(0, Math.min(2, 1 + (edit.vibrance / 100) * 0.85)).toFixed(4);
+    return Math.max(0, Math.min(2, 1 + (edit.vibrance / 100) * 0.65)).toFixed(4);
   }, [edit.negEnabled, edit.negMode, edit.vibrance]);
 
   if (!active) return null;

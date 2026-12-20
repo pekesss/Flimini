@@ -76,8 +76,12 @@ import {
   CollectionSummary,
   computeStraightenScale,
   DEFAULT_PHOTO_EDIT,
+  flipAspectRatioKey,
   formatBytes,
   hasColorEdits,
+  isAspectPortrait,
+  matchesAspectFamily,
+  resolveAspectRatio,
   isPhotoEdited,
   parsePhotoEdit,
   PhotoEditParams,
@@ -234,6 +238,29 @@ export default function Workbench({
   const toggleEditSection = (key: "basic" | "curve" | "negative" | "sync") =>
     setEditSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [autoBusy, setAutoBusy] = useState(false);
+  const [autoSession, setAutoSession] = useState<{
+    photoId: string;
+    sceneLabel: string;
+    before: {
+      temperature: number;
+      tint: number;
+      exposure: number;
+      highlights: number;
+      shadows: number;
+      contrast: number;
+      vibrance: number;
+    };
+    target: {
+      temperature: number;
+      tint: number;
+      exposure: number;
+      highlights: number;
+      shadows: number;
+      contrast: number;
+      vibrance: number;
+    };
+    strength: number;
+  } | null>(null);
   const [negBusy, setNegBusy] = useState(false);
   const [negSampling, setNegSampling] = useState(false);
   const [gpuMode, setGpuMode] = useState<"webgl2" | "webgl" | "svg">("svg");
@@ -511,6 +538,10 @@ export default function Workbench({
     setDraftEdit(null);
   }, [activePhoto, activeId]);
 
+  useEffect(() => {
+    setAutoSession(null);
+  }, [activePhoto?.id]);
+
   const activeEdit = useMemo(
     () => draftEdit ?? parsePhotoEdit(activePhoto?.editJson),
     [draftEdit, activePhoto?.editJson]
@@ -777,9 +808,9 @@ export default function Workbench({
   );
 
   const applyAspectPreset = useCallback(
-    (photo: PhotoItem, presetKey: string) => {
+    (photo: PhotoItem, presetKey: string, forceOrientation?: "landscape" | "portrait") => {
       const base = parsePhotoEdit(photo.editJson);
-      if (presetKey === "original") {
+      if (presetKey === "original" && !forceOrientation) {
         commitPhotoEdit(photo, {
           ...base,
           aspectRatio: "original",
@@ -794,9 +825,43 @@ export default function Workbench({
         commitPhotoEdit(photo, { ...base, aspectRatio: "free" });
         return;
       }
-      const targetRatio = ASPECT_RATIO_PRESETS.find((p) => p.key === presetKey)?.ratio;
+
+      const photoIsPortrait = imgBox.w > 0 && imgBox.h > 0 && imgBox.h > imgBox.w;
+      const baseIsPortrait = isAspectPortrait(base.aspectRatio, imgBox.w, imgBox.h);
+
+      let nextKey = presetKey;
+      if (forceOrientation) {
+        if (presetKey === "original" || presetKey === "original_flipped") {
+          const wantPortrait = forceOrientation === "portrait";
+          nextKey = photoIsPortrait === wantPortrait ? "original" : "original_flipped";
+        } else {
+          const curPortrait = isAspectPortrait(presetKey, imgBox.w, imgBox.h);
+          if (
+            (forceOrientation === "portrait" && !curPortrait) ||
+            (forceOrientation === "landscape" && curPortrait)
+          ) {
+            nextKey = flipAspectRatioKey(presetKey);
+          }
+        }
+      } else if (matchesAspectFamily(base.aspectRatio, presetKey) && presetKey !== "1:1") {
+        // Clicking the active ratio again flips landscape <-> portrait
+        nextKey = flipAspectRatioKey(base.aspectRatio);
+      } else if (presetKey !== "1:1") {
+        const usePortrait =
+          base.aspectRatio === "free" ||
+          base.aspectRatio === "1:1" ||
+          base.aspectRatio === "original"
+            ? photoIsPortrait
+            : baseIsPortrait;
+        const presetIsPortrait = isAspectPortrait(presetKey, imgBox.w, imgBox.h);
+        if (usePortrait !== presetIsPortrait) {
+          nextKey = flipAspectRatioKey(presetKey);
+        }
+      }
+
+      const targetRatio = resolveAspectRatio(nextKey, imgBox.w, imgBox.h);
       if (!targetRatio || imgBox.w <= 0 || imgBox.h <= 0) {
-        commitPhotoEdit(photo, { ...base, aspectRatio: presetKey });
+        commitPhotoEdit(photo, { ...base, aspectRatio: nextKey });
         return;
       }
       const imgAspect = imgBox.w / imgBox.h;
@@ -811,7 +876,7 @@ export default function Workbench({
       const cropY = (1 - cropH) / 2;
       commitPhotoEdit(photo, {
         ...base,
-        aspectRatio: presetKey,
+        aspectRatio: nextKey,
         cropX: Number(cropX.toFixed(4)),
         cropY: Number(cropY.toFixed(4)),
         cropW: Number(cropW.toFixed(4)),
@@ -819,6 +884,15 @@ export default function Workbench({
       });
     },
     [commitPhotoEdit, imgBox.w, imgBox.h]
+  );
+
+  const toggleCropOrientation = useCallback(
+    (photo: PhotoItem, orientation: "landscape" | "portrait") => {
+      const base = parsePhotoEdit(photo.editJson);
+      if (base.aspectRatio === "free" || base.aspectRatio === "1:1") return;
+      applyAspectPreset(photo, base.aspectRatio, orientation);
+    },
+    [applyAspectPreset]
   );
 
   const getBatchTargets = useCallback(
@@ -949,6 +1023,45 @@ export default function Workbench({
     });
   }, [activePhoto, activeIndex, filteredPhotos, compareIds.length]);
 
+  const interpolateAutoEdit = useCallback(
+    (
+      base: PhotoEditParams,
+      before: {
+        temperature: number;
+        tint: number;
+        exposure: number;
+        highlights: number;
+        shadows: number;
+        contrast: number;
+        vibrance: number;
+      },
+      target: {
+        temperature: number;
+        tint: number;
+        exposure: number;
+        highlights: number;
+        shadows: number;
+        contrast: number;
+        vibrance: number;
+      },
+      strength: number
+    ): PhotoEditParams => {
+      const t = Math.max(0, Math.min(1, strength / 100));
+      return {
+        ...base,
+        temperature: Math.round(before.temperature + (target.temperature - before.temperature) * t),
+        tint: Math.round(before.tint + (target.tint - before.tint) * t),
+        exposure:
+          Math.round((before.exposure + (target.exposure - before.exposure) * t) * 20) / 20,
+        highlights: Math.round(before.highlights + (target.highlights - before.highlights) * t),
+        shadows: Math.round(before.shadows + (target.shadows - before.shadows) * t),
+        contrast: Math.round(before.contrast + (target.contrast - before.contrast) * t),
+        vibrance: Math.round(before.vibrance + (target.vibrance - before.vibrance) * t),
+      };
+    },
+    []
+  );
+
   const handleAutoEnhance = useCallback(
     async (photo: PhotoItem) => {
       setAutoBusy(true);
@@ -961,10 +1074,43 @@ export default function Workbench({
           shadows: number;
           contrast: number;
           vibrance: number;
+          sceneLabel?: string;
         }>("compute_auto_enhance", { photoId: photo.id });
         const base = parsePhotoEdit(photo.editJson);
-        await commitPhotoEdit(photo, { ...base, ...res });
-        setSyncNotice("已应用一键自动优化（支持 Ctrl+Z 撤销）");
+        const before = {
+          temperature: base.temperature,
+          tint: base.tint,
+          exposure: base.exposure,
+          highlights: base.highlights,
+          shadows: base.shadows,
+          contrast: base.contrast,
+          vibrance: base.vibrance,
+        };
+        const target = {
+          temperature: res.temperature,
+          tint: res.tint,
+          exposure: res.exposure,
+          highlights: res.highlights,
+          shadows: res.shadows,
+          contrast: res.contrast,
+          vibrance: res.vibrance,
+        };
+        await commitPhotoEdit(photo, {
+          ...base,
+          ...target,
+        });
+        setAutoSession({
+          photoId: photo.id,
+          sceneLabel: res.sceneLabel || "标准场景",
+          before,
+          target,
+          strength: 100,
+        });
+        setSyncNotice(
+          res.sceneLabel
+            ? `已应用一键自动优化（${res.sceneLabel} · 支持 Ctrl+Z 撤销）`
+            : "已应用一键自动优化（支持 Ctrl+Z 撤销）"
+        );
         setTimeout(() => setSyncNotice(null), 2400);
       } catch (err) {
         setSyncNotice(`自动优化失败：${String(err)}`);
@@ -3288,7 +3434,10 @@ export default function Workbench({
                 <Undo2 className="h-3 w-3" strokeWidth={1.6} />
               </button>
               <button
-                onClick={() => commitPhotoEdit(activePhoto, { ...DEFAULT_PHOTO_EDIT }, 0)}
+                onClick={() => {
+                  setAutoSession(null);
+                  commitPhotoEdit(activePhoto, { ...DEFAULT_PHOTO_EDIT }, 0);
+                }}
                 disabled={!isPhotoEdited(activePhoto.rotation, activeEdit)}
                 className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[#E8A849] transition hover:bg-[var(--hover-bg)] disabled:opacity-30"
               >
@@ -3313,6 +3462,77 @@ export default function Workbench({
                   <ApertureAutoIcon className="h-3.5 w-3.5 text-[#E8A849]" />
                   {autoBusy ? "分析中..." : "一键自动优化"}
                 </button>
+
+                {autoSession &&
+                  autoSession.photoId === activePhoto.id &&
+                  (() => {
+                    const hasDelta =
+                      Math.abs(autoSession.target.temperature - autoSession.before.temperature) >
+                        0.5 ||
+                      Math.abs(autoSession.target.tint - autoSession.before.tint) > 0.5 ||
+                      Math.abs(autoSession.target.exposure - autoSession.before.exposure) > 0.01 ||
+                      Math.abs(autoSession.target.highlights - autoSession.before.highlights) >
+                        0.5 ||
+                      Math.abs(autoSession.target.shadows - autoSession.before.shadows) > 0.5 ||
+                      Math.abs(autoSession.target.contrast - autoSession.before.contrast) > 0.5 ||
+                      Math.abs(autoSession.target.vibrance - autoSession.before.vibrance) > 0.5;
+                    return (
+                      <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#E8A849]" />
+                            场景识别：{autoSession.sceneLabel}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setAutoSession(null)}
+                            className="rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                          >
+                            收起
+                          </button>
+                        </div>
+                        {hasDelta ? (
+                          <ProSlider
+                            label="优化强度"
+                            value={autoSession.strength}
+                            min={0}
+                            max={100}
+                            step={1}
+                            defaultValue={100}
+                            formatValue={(v) => `${Math.round(v)}%`}
+                            trackGradient="linear-gradient(90deg, rgba(45,45,52,0.85) 0%, rgba(232,168,73,0.75) 100%)"
+                            onChange={(v) => {
+                              setAutoSession((prev) => (prev ? { ...prev, strength: v } : null));
+                              setDraftEdit(
+                                interpolateAutoEdit(
+                                  activeEdit,
+                                  autoSession.before,
+                                  autoSession.target,
+                                  v
+                                )
+                              );
+                            }}
+                            onCommit={(v) => {
+                              setAutoSession((prev) => (prev ? { ...prev, strength: v } : null));
+                              commitPhotoEdit(
+                                activePhoto,
+                                interpolateAutoEdit(
+                                  activeEdit,
+                                  autoSession.before,
+                                  autoSession.target,
+                                  v
+                                )
+                              );
+                            }}
+                          />
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            原片曝光与反差已均衡，保持自然观感
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                 {syncNotice && (
                   <div className="rounded-lg border border-[#34C759]/25 bg-[#34C759]/10 px-3 py-1.5 text-[11px] text-[#34C759]">
@@ -3353,7 +3573,8 @@ export default function Workbench({
                             <button
                               type="button"
                               title="重置基本调色"
-                              onClick={() =>
+                              onClick={() => {
+                                setAutoSession(null);
                                 commitPhotoEdit(activePhoto, {
                                   ...activeEdit,
                                   temperature: 0,
@@ -3363,8 +3584,8 @@ export default function Workbench({
                                   shadows: 0,
                                   contrast: 0,
                                   vibrance: 0,
-                                })
-                              }
+                                });
+                              }}
                               className="rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
                             >
                               重置
@@ -3896,12 +4117,58 @@ export default function Workbench({
             </div>
 
             <div className="border-t border-[var(--border-subtle)] pt-3">
-              <div className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
-                裁剪比例
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
+                  裁剪比例
+                </span>
+                {(() => {
+                  const canOrient =
+                    activeEdit.aspectRatio !== "free" && activeEdit.aspectRatio !== "1:1";
+                  const curPortrait = isAspectPortrait(
+                    activeEdit.aspectRatio,
+                    imgBox.w,
+                    imgBox.h
+                  );
+                  return (
+                    <div className="flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        disabled={!canOrient}
+                        onClick={() => toggleCropOrientation(activePhoto, "landscape")}
+                        className={`rounded px-2 py-0.5 transition disabled:opacity-35 ${
+                          canOrient && !curPortrait
+                            ? "bg-white/[0.14] font-medium text-white"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        横向
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canOrient}
+                        onClick={() => toggleCropOrientation(activePhoto, "portrait")}
+                        className={`rounded px-2 py-0.5 transition disabled:opacity-35 ${
+                          canOrient && curPortrait
+                            ? "bg-white/[0.14] font-medium text-white"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        竖向
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {ASPECT_RATIO_PRESETS.map((preset) => {
-                  const active = activeEdit.aspectRatio === preset.key;
+                  const active = matchesAspectFamily(activeEdit.aspectRatio, preset.key);
+                  const displayLabel =
+                    active &&
+                    preset.key !== "original" &&
+                    preset.key !== "free" &&
+                    preset.key !== "1:1"
+                      ? activeEdit.aspectRatio
+                      : preset.label;
                   return (
                     <button
                       key={preset.key}
@@ -3912,13 +4179,13 @@ export default function Workbench({
                           : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      {preset.label}
+                      {displayLabel}
                     </button>
                   );
                 })}
               </div>
               <p className="mt-3 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
-                拖动照片上的白框四角或内部即可重新构图；双击任意滑块名称或数值可单项归零。
+                拖动白框四角或内部即可重新构图；切换右上「横向 / 竖向」或再次点击当前比例可翻转方向。
               </p>
             </div>
               </div>

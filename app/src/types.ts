@@ -125,11 +125,57 @@ export const ASPECT_RATIO_PRESETS: { key: string; label: string; ratio: number |
   { key: "free", label: "自由", ratio: null },
   { key: "3:2", label: "3:2", ratio: 3 / 2 },
   { key: "4:3", label: "4:3", ratio: 4 / 3 },
-  { key: "3:4", label: "3:4 竖图", ratio: 3 / 4 },
-  { key: "4:5", label: "4:5", ratio: 4 / 5 },
+  { key: "5:4", label: "5:4", ratio: 5 / 4 },
   { key: "1:1", label: "1:1", ratio: 1 },
   { key: "16:9", label: "16:9", ratio: 16 / 9 },
 ];
+
+export function resolveAspectRatio(
+  key: string,
+  imgWidth?: number,
+  imgHeight?: number
+): number | null {
+  if (key === "free") return null;
+  if (key === "original") {
+    return imgWidth && imgHeight && imgWidth > 0 && imgHeight > 0 ? imgWidth / imgHeight : null;
+  }
+  if (key === "original_flipped") {
+    return imgWidth && imgHeight && imgWidth > 0 && imgHeight > 0 ? imgHeight / imgWidth : null;
+  }
+  const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(key);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) {
+      return a / b;
+    }
+  }
+  return null;
+}
+
+export function flipAspectRatioKey(key: string): string {
+  if (key === "free" || key === "1:1") return key;
+  if (key === "original") return "original_flipped";
+  if (key === "original_flipped") return "original";
+  const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(key);
+  if (m) {
+    return `${m[2]}:${m[1]}`;
+  }
+  return key;
+}
+
+export function isAspectPortrait(
+  key: string,
+  imgWidth?: number,
+  imgHeight?: number
+): boolean {
+  const r = resolveAspectRatio(key, imgWidth, imgHeight);
+  return r !== null && r < 0.999;
+}
+
+export function matchesAspectFamily(activeKey: string, presetKey: string): boolean {
+  return activeKey === presetKey || flipAspectRatioKey(activeKey) === presetKey;
+}
 
 export function parsePhotoEdit(raw?: string | null): PhotoEditParams {
   if (!raw || raw === "{}") return { ...DEFAULT_PHOTO_EDIT };

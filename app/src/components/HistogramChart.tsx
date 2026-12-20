@@ -29,10 +29,10 @@ function evalTone(
   let v = x * Math.pow(2, Math.max(-2, Math.min(2, exposure)));
   v = Math.max(0, Math.min(1, v));
   if (Math.abs(shadows) > 0.01) {
-    v += (shadows / 100) * 0.35 * Math.pow(1 - v, 2.2);
+    v += (shadows / 100) * 1.9 * v * Math.pow(1 - v, 2.4);
   }
   if (Math.abs(highlights) > 0.01) {
-    v += (highlights / 100) * 0.35 * Math.pow(v, 2.2);
+    v += (highlights / 100) * 1.9 * (1 - v) * Math.pow(v, 2.4);
   }
   v = Math.max(0, Math.min(1, v));
   if (Math.abs(contrast) > 0.01) {
@@ -93,7 +93,8 @@ export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
     const rGain = Math.max(0.5, Math.min(1.6, 1 + temp * 0.18 + tint * 0.08));
     const gGain = Math.max(0.5, Math.min(1.6, 1 - tint * 0.14));
     const bGain = Math.max(0.5, Math.min(1.6, 1 - temp * 0.18 + tint * 0.08));
-    const sat = Math.max(0, Math.min(2, 1 + (edit.vibrance / 100) * 0.85));
+    const vib = Math.max(-1, Math.min(1, edit.vibrance / 100));
+    const isBw = edit.negEnabled && edit.negMode === "bw";
 
     const rBins = new Float32Array(BINS);
     const gBins = new Float32Array(BINS);
@@ -110,11 +111,30 @@ export default function HistogramChart({ photoId, edit }: HistogramChartProps) {
       let g = Math.min(1, Math.max(0, lut[rgbBytes[i + 1]] * gGain));
       let b = Math.min(1, Math.max(0, lut[rgbBytes[i + 2]] * bGain));
 
-      if (Math.abs(sat - 1) > 0.005) {
+      if (isBw) {
         const lum0 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        r = Math.min(1, Math.max(0, lum0 + (r - lum0) * sat));
-        g = Math.min(1, Math.max(0, lum0 + (g - lum0) * sat));
-        b = Math.min(1, Math.max(0, lum0 + (b - lum0) * sat));
+        r = lum0;
+        g = lum0;
+        b = lum0;
+      } else if (Math.abs(vib) > 0.005) {
+        const lum0 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let effSat: number;
+        if (vib > 0) {
+          const maxC0 = Math.max(r, g, b);
+          const minC0 = Math.min(r, g, b);
+          const satCur = (maxC0 - minC0) / Math.max(maxC0, 0.001);
+          const rg = Math.max(0, Math.min(1, (r - g) * 4.0));
+          const gb = Math.max(0, Math.min(1, (g - b) * 4.0));
+          const skin =
+            rg * gb * (1.0 - Math.max(0, Math.min(1, Math.abs((r - g) - (g - b) * 1.4) * 3.0)));
+          const skinProtect = 1.0 - 0.55 * skin;
+          effSat = 1.0 + vib * 0.95 * (1.0 - satCur * 0.78) * skinProtect;
+        } else {
+          effSat = Math.max(0, Math.min(1, 1.0 + vib * 0.85));
+        }
+        r = Math.min(1, Math.max(0, lum0 + (r - lum0) * effSat));
+        g = Math.min(1, Math.max(0, lum0 + (g - lum0) * effSat));
+        b = Math.min(1, Math.max(0, lum0 + (b - lum0) * effSat));
       }
 
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;

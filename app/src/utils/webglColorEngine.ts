@@ -49,10 +49,10 @@ function evalToneCurve(
   let v = x * Math.pow(2, Math.max(-2, Math.min(2, exposure)));
   v = Math.max(0, Math.min(1, v));
   if (Math.abs(shadows) > 0.01) {
-    v += (shadows / 100) * 0.35 * Math.pow(1 - v, 2.2);
+    v += (shadows / 100) * 1.9 * v * Math.pow(1 - v, 2.4);
   }
   if (Math.abs(highlights) > 0.01) {
-    v += (highlights / 100) * 0.35 * Math.pow(v, 2.2);
+    v += (highlights / 100) * 1.9 * (1 - v) * Math.pow(v, 2.4);
   }
   v = Math.max(0, Math.min(1, v));
   if (Math.abs(contrast) > 0.01) {
@@ -154,7 +154,8 @@ precision mediump float;
 uniform sampler2D u_image;
 uniform sampler2D u_lut;
 uniform vec3 u_wbGain;
-uniform float u_sat;
+uniform float u_vib;
+uniform float u_isBw;
 varying vec2 v_uv;
 
 void main() {
@@ -167,11 +168,28 @@ void main() {
   g = clamp(g * u_wbGain.g, 0.0, 1.0);
   b = clamp(b * u_wbGain.b, 0.0, 1.0);
 
-  if (abs(u_sat - 1.0) > 0.005) {
-    float lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    r = clamp(lum + (r - lum) * u_sat, 0.0, 1.0);
-    g = clamp(lum + (g - lum) * u_sat, 0.0, 1.0);
-    b = clamp(lum + (b - lum) * u_sat, 0.0, 1.0);
+  float lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (u_isBw > 0.5) {
+    r = lum;
+    g = lum;
+    b = lum;
+  } else if (u_vib > 0.005) {
+    float maxC = max(r, max(g, b));
+    float minC = min(r, min(g, b));
+    float satCur = (maxC - minC) / max(maxC, 0.001);
+    float rg = clamp((r - g) * 4.0, 0.0, 1.0);
+    float gb = clamp((g - b) * 4.0, 0.0, 1.0);
+    float skin = rg * gb * (1.0 - clamp(abs((r - g) - (g - b) * 1.4) * 3.0, 0.0, 1.0));
+    float skinProtect = 1.0 - 0.55 * skin;
+    float effSat = 1.0 + u_vib * 0.95 * (1.0 - satCur * 0.78) * skinProtect;
+    r = clamp(lum + (r - lum) * effSat, 0.0, 1.0);
+    g = clamp(lum + (g - lum) * effSat, 0.0, 1.0);
+    b = clamp(lum + (b - lum) * effSat, 0.0, 1.0);
+  } else if (u_vib < -0.005) {
+    float effSat = clamp(1.0 + u_vib * 0.85, 0.0, 1.0);
+    r = clamp(lum + (r - lum) * effSat, 0.0, 1.0);
+    g = clamp(lum + (g - lum) * effSat, 0.0, 1.0);
+    b = clamp(lum + (b - lum) * effSat, 0.0, 1.0);
   }
 
   gl_FragColor = vec4(r, g, b, src.a);
@@ -196,7 +214,8 @@ export class WebGLColorRenderer {
   private imgTex: WebGLTexture;
   private lutTex: WebGLTexture;
   private uWbGain: WebGLUniformLocation | null;
-  private uSat: WebGLUniformLocation | null;
+  private uVib: WebGLUniformLocation | null;
+  private uIsBw: WebGLUniformLocation | null;
   private uploadedSrc = "";
   readonly canvas: HTMLCanvasElement;
   readonly isWebGL2: boolean;
@@ -276,7 +295,8 @@ export class WebGLColorRenderer {
     gl.uniform1i(gl.getUniformLocation(prog, "u_image"), 0);
     gl.uniform1i(gl.getUniformLocation(prog, "u_lut"), 1);
     this.uWbGain = gl.getUniformLocation(prog, "u_wbGain");
-    this.uSat = gl.getUniformLocation(prog, "u_sat");
+    this.uVib = gl.getUniformLocation(prog, "u_vib");
+    this.uIsBw = gl.getUniformLocation(prog, "u_isBw");
   }
 
   render(img: HTMLImageElement, srcKey: string, edit: PhotoEditParams): boolean {
@@ -316,14 +336,13 @@ export class WebGLColorRenderer {
     const rGain = Math.max(0.5, Math.min(1.6, 1 + temp * 0.18 + tint * 0.08));
     const gGain = Math.max(0.5, Math.min(1.6, 1 - tint * 0.14));
     const bGain = Math.max(0.5, Math.min(1.6, 1 - temp * 0.18 + tint * 0.08));
-    const sat =
-      edit.negEnabled && edit.negMode === "bw"
-        ? 0.0
-        : Math.max(0.0, Math.min(2.0, 1 + (edit.vibrance / 100) * 0.85));
+    const vib = Math.max(-1, Math.min(1, edit.vibrance / 100));
+    const isBw = edit.negEnabled && edit.negMode === "bw" ? 1.0 : 0.0;
 
     gl.useProgram(this.program);
     gl.uniform3f(this.uWbGain, rGain, gGain, bGain);
-    gl.uniform1f(this.uSat, sat);
+    gl.uniform1f(this.uVib, vib);
+    gl.uniform1f(this.uIsBw, isBw);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
   }

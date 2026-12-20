@@ -400,13 +400,14 @@ fn eval_tone_curve(x: f64, exposure: f64, highlights: f64, shadows: f64, contras
     let mut v = x * 2.0_f64.powf(exposure.clamp(-2.0, 2.0));
     v = v.clamp(0.0, 1.0);
 
+    // Endpoint-anchored bell curves: pure black (0) and pure white (1) never lift or crush
     if shadows.abs() > 0.01 {
-        let shadow_mask = (1.0 - v).powf(2.2);
-        v += (shadows / 100.0) * 0.35 * shadow_mask;
+        let shadow_mask = v * (1.0 - v).powf(2.4);
+        v += (shadows / 100.0) * 1.9 * shadow_mask;
     }
     if highlights.abs() > 0.01 {
-        let high_mask = v.powf(2.2);
-        v += (highlights / 100.0) * 0.35 * high_mask;
+        let high_mask = (1.0 - v) * v.powf(2.4);
+        v += (highlights / 100.0) * 1.9 * high_mask;
     }
     v = v.clamp(0.0, 1.0);
 
@@ -415,6 +416,36 @@ fn eval_tone_curve(x: f64, exposure: f64, highlights: f64, shadows: f64, contras
         v = ((v - 0.5) * c + 0.5).clamp(0.0, 1.0);
     }
     v
+}
+
+/// Perceptual vibrance: boosts lower-saturation pixels more strongly while
+/// dampening adjustments on already-saturated colors and skin-tone hues.
+fn apply_vibrance(r: f64, g: f64, b: f64, vib: f64, is_bw: bool) -> (f64, f64, f64) {
+    let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if is_bw {
+        return (lum, lum, lum);
+    }
+    let v = (vib / 100.0).clamp(-1.0, 1.0);
+    if v.abs() <= 0.005 {
+        return (r, g, b);
+    }
+    let eff_sat = if v > 0.0 {
+        let max_c = r.max(g).max(b);
+        let min_c = r.min(g).min(b);
+        let sat_cur = (max_c - min_c) / max_c.max(0.001);
+        let rg = ((r - g) * 4.0).clamp(0.0, 1.0);
+        let gb = ((g - b) * 4.0).clamp(0.0, 1.0);
+        let skin = rg * gb * (1.0 - (((r - g) - (g - b) * 1.4).abs() * 3.0).clamp(0.0, 1.0));
+        let skin_protect = 1.0 - 0.55 * skin;
+        1.0 + v * 0.95 * (1.0 - sat_cur * 0.78) * skin_protect
+    } else {
+        (1.0 + v * 0.85).clamp(0.0, 1.0)
+    };
+    (
+        (lum + (r - lum) * eff_sat).clamp(0.0, 1.0),
+        (lum + (g - lum) * eff_sat).clamp(0.0, 1.0),
+        (lum + (b - lum) * eff_sat).clamp(0.0, 1.0),
+    )
 }
 
 fn apply_color_grade(rgb: &mut RgbImage, edit: &PhotoEditParams) {
@@ -513,11 +544,6 @@ fn apply_color_grade(rgb: &mut RgbImage, edit: &PhotoEditParams) {
     let r_gain = (1.0 + temp * 0.18 + tint * 0.08).clamp(0.5, 1.6);
     let g_gain = (1.0 - tint * 0.14).clamp(0.5, 1.6);
     let b_gain = (1.0 - temp * 0.18 + tint * 0.08).clamp(0.5, 1.6);
-    let sat = if is_neg_bw {
-        0.0
-    } else {
-        (1.0 + (edit.vibrance / 100.0) * 0.85).clamp(0.0, 2.0)
-    };
 
     for pixel in rgb.pixels_mut() {
         let mut r = lut_r[pixel.0[0] as usize];
@@ -529,12 +555,7 @@ fn apply_color_grade(rgb: &mut RgbImage, edit: &PhotoEditParams) {
             g = (g * g_gain).clamp(0.0, 1.0);
             b = (b * b_gain).clamp(0.0, 1.0);
 
-            if (sat - 1.0).abs() > 0.005 {
-                let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-                r = (lum + (r - lum) * sat).clamp(0.0, 1.0);
-                g = (lum + (g - lum) * sat).clamp(0.0, 1.0);
-                b = (lum + (b - lum) * sat).clamp(0.0, 1.0);
-            }
+            (r, g, b) = apply_vibrance(r, g, b, edit.vibrance, is_neg_bw);
         }
 
         pixel.0[0] = (r * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -581,14 +602,23 @@ pub struct ColorGradePatch {
     pub curve_b: Vec<[f64; 2]>,
 }
 
-pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String> {
-    let img = ImageReader::open(image_path)
-        .map_err(|e| format!("读取图像失败: {e}"))?
-        .with_guessed_format()
-        .map_err(|e| format!("识别格式失败: {e}"))?
-        .decode()
-        .map_err(|e| format!("解码失败: {e}"))?;
-    let rgb = img.to_rgb8();
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoEnhanceResult {
+    pub temperature: f64,
+    pub tint: f64,
+    pub exposure: f64,
+    pub highlights: f64,
+    pub shadows: f64,
+    pub contrast: f64,
+    pub vibrance: f64,
+    pub scene_label: String,
+}
+
+pub(crate) fn analyze_auto_enhance_rgb(
+    rgb: &RgbImage,
+    is_bw_override: bool,
+) -> Result<AutoEnhanceResult, String> {
     let (w, h) = rgb.dimensions();
     if w < 4 || h < 4 {
         return Err("图像尺寸过小".to_string());
@@ -604,7 +634,10 @@ pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String
     let mut g_sum = 0.0f64;
     let mut b_sum = 0.0f64;
     let mut chroma_sum = 0.0f64;
-    let mut count = 0.0f64;
+    let mut neutral_count = 0.0f64;
+    let mut dark_pixels = 0usize;
+    let mut bright_pixels = 0usize;
+    let mut clipped_hi_pixels = 0usize;
 
     for y in y_start..y_end {
         for x in x_start..x_end {
@@ -614,14 +647,24 @@ pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String
             let b = p[2] as f64 / 255.0;
             let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
             lums.push(lum);
+            if lum < 0.12 {
+                dark_pixels += 1;
+            }
+            if lum > 0.80 {
+                bright_pixels += 1;
+            }
+            if lum > 0.96 {
+                clipped_hi_pixels += 1;
+            }
             let max_c = r.max(g).max(b);
             let min_c = r.min(g).min(b);
-            chroma_sum += max_c - min_c;
-            if lum > 0.06 && lum < 0.94 {
+            let chroma = max_c - min_c;
+            chroma_sum += chroma;
+            if lum > 0.12 && lum < 0.88 && chroma < 0.16 {
                 r_sum += r;
                 g_sum += g;
                 b_sum += b;
-                count += 1.0;
+                neutral_count += 1.0;
             }
         }
     }
@@ -631,63 +674,169 @@ pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String
     }
     lums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let n = lums.len();
-    let p05 = lums[(n as f64 * 0.05) as usize];
-    let p15 = lums[(n as f64 * 0.15) as usize];
+    let nf = n as f64;
+    let p05 = lums[(nf * 0.05) as usize];
+    let p15 = lums[(nf * 0.15) as usize];
     let p50 = lums[n / 2];
-    let p95 = lums[((n as f64 * 0.95) as usize).min(n - 1)];
-    let p98 = lums[((n as f64 * 0.98) as usize).min(n - 1)];
+    let p95 = lums[((nf * 0.95) as usize).min(n - 1)];
+    let p98 = lums[((nf * 0.98) as usize).min(n - 1)];
+    let span = p95 - p05;
 
-    let mut exposure = 0.0f64;
-    if p50 > 0.05 && p50 < 0.85 {
-        let target = 0.45;
-        let raw_ev = (target / p50).log2() * 0.42;
-        exposure = (raw_ev.clamp(-0.75, 0.75) * 20.0).round() / 20.0;
-    }
+    let dark_frac = dark_pixels as f64 / nf;
+    let bright_frac = bright_pixels as f64 / nf;
+    let clipped_hi_frac = clipped_hi_pixels as f64 / nf;
+    let mean_chroma = chroma_sum / nf;
+    let neutral_frac = neutral_count / nf;
+    let is_mono = is_bw_override || mean_chroma < 0.032;
 
-    let highlights = if p98 > 0.91 {
-        (-((p98 - 0.88) * 280.0).clamp(10.0, 38.0)).round()
-    } else if p95 < 0.74 {
-        (((0.78 - p95) * 110.0).clamp(5.0, 22.0)).round()
+    let (temp_raw, tint_raw) = if !is_mono && neutral_frac >= 0.12 && neutral_count >= 20.0 {
+        let r_avg = r_sum / neutral_count;
+        let g_avg = g_sum / neutral_count;
+        let b_avg = b_sum / neutral_count;
+        let gray = ((r_avg + g_avg + b_avg) / 3.0).max(0.10);
+        let t_raw = ((b_avg - r_avg) / gray) * 60.0;
+        let tn_raw = ((g_avg - (r_avg + b_avg) * 0.5) / gray) * 70.0;
+        (
+            if t_raw.abs() < 4.0 { 0.0 } else { t_raw },
+            if tn_raw.abs() < 4.0 { 0.0 } else { tn_raw },
+        )
     } else {
-        0.0
+        (0.0, 0.0)
     };
 
-    let shadows = if p15 < 0.14 {
-        (((0.16 - p15) * 220.0).clamp(10.0, 36.0)).round()
-    } else if p05 > 0.18 {
-        (-((p05 - 0.15) * 140.0).clamp(6.0, 18.0)).round()
-    } else {
-        0.0
-    };
+    let (exposure, highlights, shadows, contrast, vibrance, temperature, tint, scene_label) =
+        if (p50 < 0.22 && dark_frac > 0.42 && p98 > 0.55) || (p50 < 0.16 && p95 > 0.40) {
+            // Low-key / night sky / silhouette: preserve deep blacks, only tame harsh highlights
+            let hi = if p98 > 0.93 {
+                -((p98 - 0.91) * 260.0).clamp(6.0, 26.0).round()
+            } else {
+                0.0
+            };
+            let con = if p05 > 0.06 { 4.0 } else { 0.0 };
+            let vib = if !is_mono && mean_chroma < 0.14 { 4.0 } else { 0.0 };
+            (
+                0.0,
+                hi,
+                0.0,
+                con,
+                vib,
+                temp_raw.clamp(-10.0, 10.0).round(),
+                tint_raw.clamp(-10.0, 10.0).round(),
+                "夜景低调",
+            )
+        } else if p50 > 0.68 && bright_frac > 0.38 && clipped_hi_frac < 0.18 {
+            // High-key / snow / airy bright scene: keep clean whites, never pull to muddy gray
+            let hi = if p98 > 0.95 {
+                -((p98 - 0.93) * 220.0).clamp(5.0, 20.0).round()
+            } else {
+                0.0
+            };
+            let sh = if p05 > 0.42 { -6.0 } else { 0.0 };
+            let con = if span < 0.45 { 8.0 } else { 0.0 };
+            let vib = if !is_mono && mean_chroma < 0.14 { 6.0 } else { 0.0 };
+            (
+                0.0,
+                hi,
+                sh,
+                con,
+                vib,
+                temp_raw.clamp(-10.0, 10.0).round(),
+                tint_raw.clamp(-10.0, 10.0).round(),
+                "雪景高调",
+            )
+        } else if (0.28..=0.62).contains(&p50)
+            && p05 <= 0.14
+            && p95 >= 0.76
+            && p98 <= 0.94
+            && span >= 0.62
+        {
+            // Well-balanced photo: restraint dead-zone, avoid over-processing
+            let vib = if !is_mono && mean_chroma < 0.11 { 4.0 } else { 0.0 };
+            let temp = if temp_raw.abs() > 7.0 {
+                temp_raw.clamp(-14.0, 14.0).round()
+            } else {
+                0.0
+            };
+            let tint = if tint_raw.abs() > 6.0 {
+                tint_raw.clamp(-14.0, 14.0).round()
+            } else {
+                0.0
+            };
+            (0.0, 0.0, 0.0, 0.0, vib, temp, tint, "均衡原片")
+        } else {
+            // Standard corrective pipeline
+            let mut ev = if p50 < 0.32 && p50 > 0.02 {
+                let raw_ev = (0.42 / p50).log2() * 0.38;
+                raw_ev.clamp(0.0, 0.65)
+            } else if p50 > 0.64 {
+                let raw_ev = (0.54 / p50).log2() * 0.38;
+                raw_ev.clamp(-0.65, 0.0)
+            } else {
+                0.0
+            };
+            if ev > 0.0 && p98 > 0.85 {
+                let max_ev = (0.96 / p98).log2().max(0.0);
+                ev = ev.min(max_ev);
+            }
+            ev = (ev * 20.0).round() / 20.0;
 
-    let dynamic_span = p95 - p05;
-    let contrast = if dynamic_span < 0.62 {
-        (((0.68 - dynamic_span) * 68.0).clamp(8.0, 26.0)).round()
-    } else if dynamic_span > 0.86 {
-        -6.0
-    } else {
-        6.0
-    };
+            let hi = if p98 > 0.92 {
+                -((p98 - 0.90) * 280.0).clamp(8.0, 36.0).round()
+            } else if p95 < 0.72 {
+                ((0.76 - p95) * 90.0).clamp(4.0, 18.0).round()
+            } else {
+                0.0
+            };
 
-    let mean_chroma = chroma_sum / n as f64;
-    let is_monochrome = mean_chroma < 0.032;
+            let sh = if p15 < 0.12 && p50 < 0.45 && dark_frac < 0.42 {
+                ((0.14 - p15) * 180.0).clamp(6.0, 28.0).round()
+            } else if p05 > 0.16 {
+                -((p05 - 0.13) * 140.0).clamp(6.0, 22.0).round()
+            } else {
+                0.0
+            };
 
-    let (temperature, tint, vibrance) = if is_monochrome || count < 10.0 {
-        (0.0, 0.0, 0.0)
-    } else {
-        let r_avg = r_sum / count;
-        let g_avg = g_sum / count;
-        let b_avg = b_sum / count;
-        let gray = (r_avg + g_avg + b_avg) / 3.0;
-        let temp_raw = ((b_avg - r_avg) / gray.max(0.08)) * 75.0;
-        let tint_raw = ((g_avg - (r_avg + b_avg) * 0.5) / gray.max(0.08)) * 90.0;
-        let temp = temp_raw.clamp(-28.0, 28.0).round();
-        let tint = tint_raw.clamp(-24.0, 24.0).round();
-        let vib = if mean_chroma < 0.16 { 14.0 } else { 8.0 };
-        (temp, tint, vib)
-    };
+            let con = if span < 0.58 {
+                ((0.64 - span) * 60.0).clamp(6.0, 22.0).round()
+            } else if span > 0.88 && p98 > 0.94 && p05 < 0.04 {
+                -8.0
+            } else {
+                0.0
+            };
 
-    Ok(ColorGradePatch {
+            let vib = if is_mono {
+                0.0
+            } else if mean_chroma < 0.12 {
+                12.0
+            } else if mean_chroma < 0.18 {
+                6.0
+            } else {
+                0.0
+            };
+
+            let label = if span < 0.58 && p05 > 0.14 {
+                "偏灰低反差"
+            } else if ev > 0.05 {
+                "欠曝暗调"
+            } else if p98 > 0.94 || ev < -0.05 {
+                "过曝高反差"
+            } else {
+                "标准场景"
+            };
+
+            (
+                ev,
+                hi,
+                sh,
+                con,
+                vib,
+                temp_raw.clamp(-18.0, 18.0).round(),
+                tint_raw.clamp(-18.0, 18.0).round(),
+                label,
+            )
+        };
+
+    Ok(AutoEnhanceResult {
         temperature,
         tint,
         exposure,
@@ -695,20 +844,80 @@ pub fn analyze_auto_enhance(image_path: &Path) -> Result<ColorGradePatch, String
         shadows,
         contrast,
         vibrance,
-        invert: false,
-        neg_enabled: false,
-        neg_mode: default_neg_mode(),
-        neg_base_rgb: default_neg_base_rgb(),
-        neg_d_low: default_neg_d_low(),
-        neg_d_high: default_neg_d_high(),
-        neg_gamma: default_neg_gamma(),
-        neg_black: 0.0,
-        neg_roll: default_neg_roll(),
-        curve_rgb: default_identity_curve(),
-        curve_r: default_identity_curve(),
-        curve_g: default_identity_curve(),
-        curve_b: default_identity_curve(),
+        scene_label: scene_label.to_string(),
     })
+}
+
+pub fn analyze_auto_enhance(
+    image_path: &Path,
+    existing_edit_json: Option<&str>,
+) -> Result<AutoEnhanceResult, String> {
+    let img = ImageReader::open(image_path)
+        .map_err(|e| format!("读取图像失败: {e}"))?
+        .with_guessed_format()
+        .map_err(|e| format!("识别格式失败: {e}"))?
+        .decode()
+        .map_err(|e| format!("解码失败: {e}"))?;
+    let mut rgb = img.to_rgb8();
+
+    let edit: PhotoEditParams = existing_edit_json
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
+
+    let is_bw_override = edit.neg_enabled && edit.neg_mode.eq_ignore_ascii_case("bw");
+
+    // Pre-apply ONLY negative/invert stage so auto-enhance analyzes the positive image
+    if edit.neg_enabled || edit.invert {
+        let mut lut_r = [0u8; 256];
+        let mut lut_g = [0u8; 256];
+        let mut lut_b = [0u8; 256];
+        for i in 0..256 {
+            let raw = i as f64 / 255.0;
+            let (xr, xg, xb) = if edit.neg_enabled {
+                (
+                    crate::negative::eval_negative_channel(
+                        raw,
+                        edit.neg_base_rgb[0],
+                        edit.neg_d_low[0],
+                        edit.neg_d_high[0],
+                        edit.neg_gamma,
+                        edit.neg_black,
+                        edit.neg_roll,
+                    ),
+                    crate::negative::eval_negative_channel(
+                        raw,
+                        edit.neg_base_rgb[1],
+                        edit.neg_d_low[1],
+                        edit.neg_d_high[1],
+                        edit.neg_gamma,
+                        edit.neg_black,
+                        edit.neg_roll,
+                    ),
+                    crate::negative::eval_negative_channel(
+                        raw,
+                        edit.neg_base_rgb[2],
+                        edit.neg_d_low[2],
+                        edit.neg_d_high[2],
+                        edit.neg_gamma,
+                        edit.neg_black,
+                        edit.neg_roll,
+                    ),
+                )
+            } else {
+                (1.0 - raw, 1.0 - raw, 1.0 - raw)
+            };
+            lut_r[i] = (xr * 255.0).round().clamp(0.0, 255.0) as u8;
+            lut_g[i] = (xg * 255.0).round().clamp(0.0, 255.0) as u8;
+            lut_b[i] = (xb * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+        for pixel in rgb.pixels_mut() {
+            pixel.0[0] = lut_r[pixel.0[0] as usize];
+            pixel.0[1] = lut_g[pixel.0[1] as usize];
+            pixel.0[2] = lut_b[pixel.0[2] as usize];
+        }
+    }
+
+    analyze_auto_enhance_rgb(&rgb, is_bw_override)
 }
 
 fn write_film_exif(dst_path: &Path, meta: &ExportRollMeta) {
@@ -1644,6 +1853,7 @@ fn has_thumb_visual_edits(edit: &PhotoEditParams) -> bool {
 
 fn thumb_edit_signature(edit: &PhotoEditParams) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
+    h = fnv1a_64_str(h, "grade_v2");
     h = fnv1a_64_str(h, if edit.flip_h { "fh1" } else { "fh0" });
     h = fnv1a_64_str(h, if edit.flip_v { "fv1" } else { "fv0" });
     h = fnv1a_64_str(h, if edit.invert { "inv1" } else { "inv0" });
@@ -1816,5 +2026,107 @@ mod tests {
         assert!(!derived.exists());
 
         let _ = fs::remove_dir_all(&tmp_cache);
+    }
+
+    #[test]
+    fn anchored_tone_curve_and_perceptual_vibrance() {
+        // Pure black and pure white remain strictly anchored even under extreme sliders
+        assert_eq!(eval_tone_curve(0.0, 0.0, -100.0, 100.0, 0.0), 0.0);
+        assert_eq!(eval_tone_curve(1.0, 0.0, -100.0, 100.0, 0.0), 1.0);
+
+        // Dark midtones lift cleanly with positive shadows
+        assert!(eval_tone_curve(0.2, 0.0, 0.0, 60.0, 0.0) > 0.25);
+
+        // Monotonicity across 0..=100 for strong shadows and highlights
+        let mut prev = -1.0;
+        for i in 0..=100 {
+            let x = i as f64 / 100.0;
+            let y = eval_tone_curve(x, 0.0, -100.0, 100.0, 0.0);
+            assert!(y + 1e-9 >= prev, "non-monotonic at x={x}: {y} < {prev}");
+            prev = y;
+        }
+
+        // Perceptual vibrance boosts low-sat cool tones more strongly (relative to initial chroma)
+        // than already-saturated colors and skin tones
+        let chroma_ratio = |rgb: (f64, f64, f64)| -> f64 {
+            let c0 = rgb.0.max(rgb.1).max(rgb.2) - rgb.0.min(rgb.1).min(rgb.2);
+            let out = apply_vibrance(rgb.0, rgb.1, rgb.2, 50.0, false);
+            let c1 = out.0.max(out.1).max(out.2) - out.0.min(out.1).min(out.2);
+            (c1 - c0) / c0
+        };
+        let cool_gain = chroma_ratio((0.35, 0.40, 0.45));
+        let vivid_gain = chroma_ratio((0.95, 0.20, 0.10));
+        let skin_gain = chroma_ratio((0.75, 0.56, 0.44));
+        assert!(cool_gain > vivid_gain, "cool {cool_gain} should exceed vivid {vivid_gain}");
+        assert!(cool_gain > skin_gain, "cool {cool_gain} should exceed skin {skin_gain}");
+    }
+
+    #[test]
+    fn auto_enhance_scene_classification_and_restraint() {
+        // 1. Night sky + bright rocket plume (75% near-black, 25% bright warm white-hot core)
+        let night = RgbImage::from_fn(100, 100, |_x, y| {
+            if y < 75 {
+                Rgb([4, 5, 8])
+            } else {
+                Rgb([255, 250, 232])
+            }
+        });
+        let r_night = analyze_auto_enhance_rgb(&night, false).unwrap();
+        assert_eq!(r_night.scene_label, "夜景低调");
+        assert_eq!(r_night.exposure, 0.0);
+        assert_eq!(r_night.shadows, 0.0);
+        assert!(r_night.highlights < 0.0);
+        assert_eq!(r_night.temperature, 0.0);
+
+        // 2. Snowy high-key scene (60% bright snow, 40% mid-cool shadow)
+        let snow = RgbImage::from_fn(100, 100, |_x, y| {
+            if y < 60 {
+                Rgb([225, 228, 232])
+            } else {
+                Rgb([140, 150, 165])
+            }
+        });
+        let r_snow = analyze_auto_enhance_rgb(&snow, false).unwrap();
+        assert_eq!(r_snow.scene_label, "雪景高调");
+        assert_eq!(r_snow.exposure, 0.0);
+
+        // 3. Well-balanced gradient scene (0.05..0.90 with moderate color)
+        let balanced = RgbImage::from_fn(100, 100, |x, _y| {
+            let t = x as f64 / 99.0;
+            let v = 0.05 + t * 0.85;
+            let r = (v * 1.08).min(1.0);
+            let g = v;
+            let b = (v * 0.92).max(0.0);
+            Rgb([(r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8])
+        });
+        let r_bal = analyze_auto_enhance_rgb(&balanced, false).unwrap();
+        assert_eq!(r_bal.scene_label, "均衡原片");
+        assert_eq!(r_bal.exposure, 0.0);
+        assert_eq!(r_bal.shadows, 0.0);
+        assert_eq!(r_bal.highlights, 0.0);
+        assert_eq!(r_bal.contrast, 0.0);
+
+        // 4. Hazy low-contrast scan (0.22..0.58, low chroma)
+        let hazy = RgbImage::from_fn(100, 100, |x, _y| {
+            let t = x as f64 / 99.0;
+            let v = (0.22 + t * 0.36) * 255.0;
+            Rgb([(v + 8.0) as u8, v as u8, (v - 6.0) as u8])
+        });
+        let r_hazy = analyze_auto_enhance_rgb(&hazy, false).unwrap();
+        assert_eq!(r_hazy.scene_label, "偏灰低反差");
+        assert!(r_hazy.shadows < 0.0);
+        assert!(r_hazy.contrast > 0.0);
+        assert!(r_hazy.vibrance > 0.0);
+
+        // 5. Underexposed dark daytime shot (0.02..0.44)
+        let under = RgbImage::from_fn(100, 100, |x, _y| {
+            let t = x as f64 / 99.0;
+            let v = (0.02 + t * 0.42) * 255.0;
+            Rgb([v as u8, v as u8, v as u8])
+        });
+        let r_under = analyze_auto_enhance_rgb(&under, false).unwrap();
+        assert_eq!(r_under.scene_label, "欠曝暗调");
+        assert!(r_under.exposure > 0.15);
+        assert!(r_under.shadows > 0.0);
     }
 }

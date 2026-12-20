@@ -12,6 +12,7 @@ use cache::{
 use chrono::Utc;
 use export::{
     analyze_auto_enhance, ensure_rendered_thumb, render_contact_sheet, render_paper_layout,
+    AutoEnhanceResult,
     run_export_batch, BorderConfig, ColorGradePatch, ContactSheetOptions, ExportOptions,
     ExportPhotoJob, ExportRollMeta, PaperLayoutOptions, PaperPhotoSlot, PaperTextItem,
 };
@@ -1411,22 +1412,22 @@ async fn get_photo_histogram_sample(app: AppHandle, photo_id: String) -> Result<
 async fn compute_auto_enhance(
     app: AppHandle,
     photo_id: String,
-) -> Result<ColorGradePatch, String> {
+) -> Result<AutoEnhanceResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppDb>();
-        let (src_path, cache_dir): (String, PathBuf) = {
+        let (src_path, edit_json, cache_dir): (String, String, PathBuf) = {
             let conn = state.conn.lock().map_err(|e| e.to_string())?;
-            let p = conn
+            let (p, ej) = conn
                 .query_row(
-                    "SELECT file_path FROM photos WHERE id = ?1",
+                    "SELECT file_path, edit_json FROM photos WHERE id = ?1",
                     params![photo_id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .map_err(|e| format!("未找到照片记录: {e}"))?;
-            (p, state.cache_dir.clone())
+            (p, ej, state.cache_dir.clone())
         };
         let thumb = ensure_cached(&cache_dir, &photo_id, Path::new(&src_path), CacheTier::Thumb)?;
-        analyze_auto_enhance(&thumb)
+        analyze_auto_enhance(&thumb, Some(&edit_json))
     })
     .await
     .map_err(|e| format!("自动美化分析失败: {e}"))?

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ASPECT_RATIO_PRESETS, PhotoEditParams } from "../types";
+import { PhotoEditParams, resolveAspectRatio } from "../types";
 
 interface CropOverlayProps {
   edit: PhotoEditParams;
@@ -18,6 +18,11 @@ export default function CropOverlay({
   onChange,
   onCommit,
 }: CropOverlayProps) {
+  const onChangeRef = useRef(onChange);
+  const onCommitRef = useRef(onCommit);
+  onChangeRef.current = onChange;
+  onCommitRef.current = onCommit;
+
   const dragRef = useRef<{
     kind: HandleKind;
     startX: number;
@@ -26,18 +31,25 @@ export default function CropOverlay({
     latestEdit: PhotoEditParams;
   } | null>(null);
 
-  const lockedRatio = (() => {
-    if (edit.aspectRatio === "free") return null;
-    if (edit.aspectRatio === "original") {
-      return boxWidth > 0 && boxHeight > 0 ? boxWidth / boxHeight : null;
-    }
-    return ASPECT_RATIO_PRESETS.find((p) => p.key === edit.aspectRatio)?.ratio ?? null;
-  })();
+  // Clear any in-flight drag when switching crop aspect presets
+  useEffect(() => {
+    dragRef.current = null;
+  }, [edit.aspectRatio]);
+
+  const lockedRatio = resolveAspectRatio(edit.aspectRatio, boxWidth, boxHeight);
 
   useEffect(() => {
     const onPointerMove = (ev: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag || boxWidth <= 0 || boxHeight <= 0) return;
+
+      // Guard against stuck drags when left button was released outside/during listener rebind
+      if ((ev.buttons & 1) === 0) {
+        const latest = drag.latestEdit;
+        dragRef.current = null;
+        onCommitRef.current(latest);
+        return;
+      }
 
       const dx = (ev.clientX - drag.startX) / boxWidth;
       const dy = (ev.clientY - drag.startY) / boxHeight;
@@ -83,6 +95,9 @@ export default function CropOverlay({
             if (x + w > 1) {
               w = 1 - x;
               h = w / normRatio;
+              if (anchorBottom) {
+                y = s.cropY + s.cropH - h;
+              }
             }
           } else {
             h = w / normRatio;
@@ -116,25 +131,30 @@ export default function CropOverlay({
         cropH: Number(h.toFixed(4)),
       };
       drag.latestEdit = next;
-      onChange(next);
+      onChangeRef.current(next);
     };
 
-    const onPointerUp = () => {
+    const finishDrag = () => {
       const drag = dragRef.current;
       if (!drag) return;
       dragRef.current = null;
-      onCommit(drag.latestEdit);
+      onCommitRef.current(drag.latestEdit);
     };
 
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
+    window.addEventListener("blur", finishDrag);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
+      window.removeEventListener("blur", finishDrag);
     };
-  }, [boxWidth, boxHeight, lockedRatio, onChange, onCommit]);
+  }, [boxWidth, boxHeight, lockedRatio]);
 
   const startDrag = (kind: HandleKind) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     dragRef.current = {

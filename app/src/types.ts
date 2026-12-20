@@ -255,9 +255,8 @@ export function hasColorEdits(edit: PhotoEditParams): boolean {
   );
 }
 
-export function isPhotoEdited(rotation: number, edit: PhotoEditParams): boolean {
+export function hasPhotoEdits(edit: PhotoEditParams): boolean {
   return (
-    rotation % 360 !== 0 ||
     Math.abs(edit.straighten) > 0.01 ||
     edit.flipH ||
     edit.flipV ||
@@ -267,6 +266,14 @@ export function isPhotoEdited(rotation: number, edit: PhotoEditParams): boolean 
     edit.cropH < 0.999 ||
     hasColorEdits(edit)
   );
+}
+
+/**
+ * 90° upright rotation / auto-orient is treated as a base orientation attribute,
+ * NOT a color/crop edit, so badges, "Before" compare, and "Reset" stay consistent.
+ */
+export function isPhotoEdited(_rotation: number, edit: PhotoEditParams): boolean {
+  return hasPhotoEdits(edit);
 }
 
 export function computeStraightenScale(deg: number, aspect: number): number {

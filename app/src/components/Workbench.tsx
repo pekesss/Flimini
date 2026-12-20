@@ -30,11 +30,11 @@ import {
   MoreHorizontal,
   PanelBottom,
   PanelLeft,
-  PanelRight,
   Pencil,
   Play,
   RotateCcw,
   RotateCw,
+  SlidersHorizontal,
   Star,
   X,
 } from "lucide-react";
@@ -109,6 +109,13 @@ interface UndoEntry {
   nextEditJson: string;
 }
 
+interface PhotoEditHistoryEntry {
+  prevRotation: number;
+  prevEditJson: string;
+  nextRotation: number;
+  nextEditJson: string;
+}
+
 const BLACK_ARROW_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 18.5 L8.6 14.4 L11.8 21 L14.2 19.8 L11 13.3 L16.8 13.3 Z' fill='%23111113' stroke='%23E5E5EA' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E") 4 2, default`;
 
 const EYEDROPPER_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M3 21l3.6-.9L17.2 9.5a2.1 2.1 0 0 0-3-3L3.6 17.1 3 21z' fill='%2318181D' stroke='%23FFFFFF' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpath d='M12.5 7.2l4.3 4.3' stroke='%23E8A849' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='3' cy='21' r='1.3' fill='%23E8A849' stroke='%23111113' stroke-width='0.6'/%3E%3C/svg%3E") 3 21, crosshair`;
@@ -142,7 +149,7 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
       { key: "Y", desc: "原图前后对比（拉帘分屏 / 左右双图）" },
       { key: "\\", desc: "按住瞬间对比未编辑原片（Before）" },
       { key: "L / R", desc: "逆时针 / 顺时针旋转 90°" },
-      { key: "Ctrl + Z", desc: "撤销（+Shift 重做）" },
+      { key: "Ctrl + Z", desc: "撤销（Ctrl+Y / +Shift 重做）" },
     ],
   },
   {
@@ -200,7 +207,7 @@ export default function Workbench({
   const [compareMode, setCompareMode] = useState(false);
   const [gridMode, setGridMode] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [leftBarOpen, setLeftBarOpen] = useState(false);
+  const [leftBarOpen, setLeftBarOpen] = useState(true);
   const [treeOpen, setTreeOpen] = useState<{
     folders: boolean;
     projects: boolean;
@@ -273,6 +280,8 @@ export default function Workbench({
   const [cacheProgress, setCacheProgress] = useState<RollCacheProgress | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [redoStack, setRedoStack] = useState<UndoEntry[]>([]);
+  const [editUndoMap, setEditUndoMap] = useState<Record<string, PhotoEditHistoryEntry[]>>({});
+  const [editRedoMap, setEditRedoMap] = useState<Record<string, PhotoEditHistoryEntry[]>>({});
 
   const [loupePos, setLoupePos] = useState<{
     visible: boolean;
@@ -725,21 +734,22 @@ export default function Workbench({
           item.id === photo.id ? { ...item, rotation: nextRot, editJson: nextJson } : item
         )
       );
-      setUndoStack((prev) => [
-        ...prev.slice(-49),
-        {
-          photoId: photo.id,
-          prevPick: photo.pickStatus,
-          prevRating: photo.rating,
-          prevRotation: photo.rotation,
-          prevEditJson: photo.editJson,
-          nextPick: photo.pickStatus,
-          nextRating: photo.rating,
-          nextRotation: nextRot,
-          nextEditJson: nextJson,
-        },
-      ]);
-      setRedoStack([]);
+      setEditUndoMap((prev) => {
+        const stack = prev[photo.id] ?? [];
+        return {
+          ...prev,
+          [photo.id]: [
+            ...stack.slice(-49),
+            {
+              prevRotation: photo.rotation,
+              prevEditJson: photo.editJson,
+              nextRotation: nextRot,
+              nextEditJson: nextJson,
+            },
+          ],
+        };
+      });
+      setEditRedoMap((prev) => (prev[photo.id]?.length ? { ...prev, [photo.id]: [] } : prev));
 
       const nextThumbPath = await invoke<string | null>("update_photo_edit", {
         photoId: photo.id,
@@ -925,6 +935,8 @@ export default function Workbench({
     setRedoStack((prev) => prev.slice(0, -1));
     setUndoStack((prev) => [...prev, last]);
     setDraftEdit(null);
+    setActiveId(last.photoId);
+    flashCullHud("已重做并回跳", "neutral");
     setPhotos((prev) =>
       prev.map((item) =>
         item.id === last.photoId
@@ -960,6 +972,68 @@ export default function Workbench({
     }
     onRollUpdated();
   }, [redoStack, onRollUpdated]);
+
+  const handlePhotoEditUndo = useCallback(async () => {
+    if (!activePhoto) return;
+    const pid = activePhoto.id;
+    const stack = editUndoMap[pid] ?? [];
+    const last = stack[stack.length - 1];
+    if (!last) return;
+    setEditUndoMap((prev) => ({ ...prev, [pid]: stack.slice(0, -1) }));
+    setEditRedoMap((prev) => ({ ...prev, [pid]: [...(prev[pid] ?? []), last] }));
+    setDraftEdit(null);
+    setAutoSession(null);
+    flashCullHud("已撤销编辑", "neutral");
+    setPhotos((prev) =>
+      prev.map((item) =>
+        item.id === pid
+          ? { ...item, rotation: last.prevRotation, editJson: last.prevEditJson }
+          : item
+      )
+    );
+    const nextThumbPath = await invoke<string | null>("update_photo_edit", {
+      photoId: pid,
+      rotation: last.prevRotation,
+      editJson: last.prevEditJson,
+    });
+    if (nextThumbPath !== undefined) {
+      setPhotos((prev) =>
+        prev.map((item) => (item.id === pid ? { ...item, thumbPath: nextThumbPath } : item))
+      );
+    }
+    onRollUpdated();
+  }, [activePhoto, editUndoMap, onRollUpdated, flashCullHud]);
+
+  const handlePhotoEditRedo = useCallback(async () => {
+    if (!activePhoto) return;
+    const pid = activePhoto.id;
+    const stack = editRedoMap[pid] ?? [];
+    const last = stack[stack.length - 1];
+    if (!last) return;
+    setEditRedoMap((prev) => ({ ...prev, [pid]: stack.slice(0, -1) }));
+    setEditUndoMap((prev) => ({ ...prev, [pid]: [...(prev[pid] ?? []), last] }));
+    setDraftEdit(null);
+    setAutoSession(null);
+    flashCullHud("已重做编辑", "neutral");
+    setPhotos((prev) =>
+      prev.map((item) =>
+        item.id === pid
+          ? { ...item, rotation: last.nextRotation, editJson: last.nextEditJson }
+          : item
+      )
+    );
+    const nextThumbPath = await invoke<string | null>("update_photo_edit", {
+      photoId: pid,
+      rotation: last.nextRotation,
+      editJson: last.nextEditJson,
+    });
+    if (nextThumbPath !== undefined) {
+      setPhotos((prev) =>
+        prev.map((item) => (item.id === pid ? { ...item, thumbPath: nextThumbPath } : item))
+      );
+    }
+    onRollUpdated();
+  }, [activePhoto, editRedoMap, onRollUpdated, flashCullHud]);
 
   const toggleCompareMode = useCallback(() => {
     setCompareMode((prev) => {
@@ -1141,6 +1215,17 @@ export default function Workbench({
             }）`
           : "";
       if (res.rotatedCount > 0) {
+        const changedIds = new Set(res.changes.map((c) => c.photoId));
+        setEditUndoMap((prev) => {
+          const next = { ...prev };
+          changedIds.forEach((id) => delete next[id]);
+          return next;
+        });
+        setEditRedoMap((prev) => {
+          const next = { ...prev };
+          changedIds.forEach((id) => delete next[id]);
+          return next;
+        });
         setOrientBanner({
           message: `离线智能扶正完成：已自动转正 ${res.rotatedCount} / ${res.scanned} 张照片${skippedNote}`,
           undoItems: res.changes.map((c) => ({
@@ -1169,6 +1254,17 @@ export default function Workbench({
 
   const handleUndoAutoOrient = async () => {
     if (!orientBanner?.undoItems || orientBanner.undoItems.length === 0) return;
+    const undoIds = new Set(orientBanner.undoItems.map((c) => c.photoId));
+    setEditUndoMap((prev) => {
+      const next = { ...prev };
+      undoIds.forEach((id) => delete next[id]);
+      return next;
+    });
+    setEditRedoMap((prev) => {
+      const next = { ...prev };
+      undoIds.forEach((id) => delete next[id]);
+      return next;
+    });
     await invoke("restore_roll_rotations", {
       rollId: roll.id,
       items: orientBanner.undoItems,
@@ -1285,8 +1381,20 @@ export default function Workbench({
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
+        if (editOpen && activePhoto) {
+          if (e.shiftKey) handlePhotoEditRedo();
+          else handlePhotoEditUndo();
+        } else {
+          if (e.shiftKey) handleRedo();
+          else handleUndo();
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        if (editOpen && activePhoto) handlePhotoEditRedo();
+        else handleRedo();
         return;
       }
 
@@ -1514,6 +1622,8 @@ export default function Workbench({
     applyBatchPhotoPatch,
     handleUndo,
     handleRedo,
+    handlePhotoEditUndo,
+    handlePhotoEditRedo,
     toggleCompareMode,
     showShortcuts,
     immersive,
@@ -1910,7 +2020,8 @@ export default function Workbench({
               </span>
             )}
 
-            <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+            {/* 1. 视图切换（去重边框，轻底分段） */}
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-[var(--bg-canvas)]/90 p-0.5">
               <button
                 onClick={() => {
                   setCompareMode(false);
@@ -1945,213 +2056,28 @@ export default function Workbench({
               </button>
             </div>
 
-            <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-              <button
-                type="button"
-                onClick={() => setLeftBarOpen((v) => !v)}
-                title={leftBarOpen ? "收起左侧项目目录 (Ctrl+B)" : "展开左侧项目目录 (Ctrl+B)"}
-                className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
-                  leftBarOpen
-                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
-                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setBottomPanelOpen((v) => !v)}
-                title={bottomPanelOpen ? "收起底部胶片带 (Ctrl+J)" : "展开底部胶片带 (Ctrl+J)"}
-                className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
-                  bottomPanelOpen
-                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
-                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <PanelBottom className="h-3.5 w-3.5" strokeWidth={1.6} />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setGridMode(false);
-                  setCompareMode(false);
-                  setEditOpen((v) => !v);
-                }}
-                title={editOpen ? "收起右侧调色编辑栏 (E)" : "展开右侧调色编辑栏 (E)"}
-                className={`flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium transition ${
-                  editOpen
-                    ? "metal-bevel bg-[var(--active-bg)] text-[var(--text-primary)]"
-                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <PanelRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
-                <span className="hidden xl:inline">编辑</span>
-              </button>
-            </div>
+            <div className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
 
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setExportMenuOpen(false);
-                  setMoreMenuOpen((v) => !v);
-                }}
-                title="更多工具与视图（扶正 / 幻灯片 / 熄灯 / 面板布局 / 归档 / 快捷键）"
-                className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
-                  moreMenuOpen || lightsOut
-                    ? "border-[var(--border-strong)] bg-[var(--active-bg)] text-[var(--text-primary)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <MoreHorizontal className="h-4 w-4" strokeWidth={1.6} />
-              </button>
+            {/* 2. 独立「编辑」核心入口 */}
+            <button
+              type="button"
+              onClick={() => {
+                setGridMode(false);
+                setCompareMode(false);
+                setEditOpen((v) => !v);
+              }}
+              title={editOpen ? "收起右侧调色编辑栏 (E)" : "展开右侧调色编辑栏 (E)"}
+              className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[11.5px] font-medium transition ${
+                editOpen
+                  ? "bg-[#E8A849]/16 text-[#E8A849] ring-1 ring-[#E8A849]/35"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+              <span className="hidden xl:inline">编辑</span>
+            </button>
 
-              {moreMenuOpen && (
-                <>
-                  <div
-                    onClick={() => setMoreMenuOpen(false)}
-                    className="fixed inset-0 z-40"
-                  />
-                  <div className="absolute right-0 top-9 z-50 w-60 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/96 p-1.5 text-[12px] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl">
-                    {!collection && (
-                      <button
-                        type="button"
-                        disabled={orientBusy || photos.length === 0}
-                        onClick={() => {
-                          setMoreMenuOpen(false);
-                          handleAutoOrientRoll();
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Compass className="h-3.5 w-3.5 text-[#E8A849]" />
-                          一键智能扶正整卷
-                        </span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={filteredPhotos.length === 0}
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setSlideshowOpen(true);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Play className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                        全屏幻灯片放映
-                      </span>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">S</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setLightsOut((v) => !v);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Moon className={`h-3.5 w-3.5 ${lightsOut ? "text-[#E8A849]" : "text-[var(--text-muted)]"}`} />
-                        {lightsOut ? "关闭熄灯模式" : "熄灯模式"}
-                      </span>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">O</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setGridMode(false);
-                        setLightsOut(false);
-                        setImmersive(true);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Maximize2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                        全屏看图
-                      </span>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">F</span>
-                    </button>
-
-                    {!collection && !isTemp && (
-                      <>
-                        <div className="my-1 h-px bg-white/[0.08]" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            handleAppendFolders();
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
-                        >
-                          <FolderPlus className="h-3.5 w-3.5 text-[#0A84FF]" />
-                          添加照片文件夹到本项目
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            setShowEditRoll(true);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
-                        >
-                          <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                          编辑项目档案信息
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            toggleArchiveRoll();
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
-                        >
-                          <Archive
-                            className={`h-3.5 w-3.5 ${
-                              rollStatus === "archived" ? "text-[#34C759]" : "text-[var(--text-muted)]"
-                            }`}
-                          />
-                          {rollStatus === "archived" ? "已归档（切回进行中）" : "标记为已归档"}
-                        </button>
-                      </>
-                    )}
-
-                    {activePhoto && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMoreMenuOpen(false);
-                          invoke("reveal_in_explorer", { path: activePhoto.filePath }).catch(() => {});
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
-                      >
-                        <FolderOpen className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                        在资源管理器中定位原片
-                      </button>
-                    )}
-
-                    <div className="my-1 h-px bg-white/[0.08]" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setShowShortcuts(true);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Command className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                        快捷键速查
-                      </span>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">?</span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-
+            {/* 3. 主操作：导出 */}
             <div className="relative flex h-full shrink-0 items-center">
               <button
                 onClick={() => {
@@ -2170,7 +2096,7 @@ export default function Workbench({
                   setMoreMenuOpen(false);
                   setExportMenuOpen((v) => !v);
                 }}
-                title="更多导出方式：4K 接触印样 / A4 排版设计"
+                title="导出与分拣选项"
                 className="flex h-7 shrink-0 items-center justify-center rounded-r-lg border-l border-black/15 bg-[var(--cta-bg)] px-1.5 text-[var(--cta-text)] transition hover:opacity-90"
               >
                 <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
@@ -2208,33 +2134,202 @@ export default function Workbench({
                       </span>
                       <span className="font-mono text-[11px] text-[var(--text-muted)]">Ctrl+E</span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={filteredPhotos.length === 0}
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        setShowContactExport(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
-                    >
-                      <LayoutGrid className="h-3.5 w-3.5 text-[#E8A849]" />
-                      导出 4K 接触印样大图
-                    </button>
-                    <button
-                      type="button"
-                      disabled={filteredPhotos.length === 0}
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        setShowPaperLayout(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
-                    >
-                      <BookOpen className="h-3.5 w-3.5 text-[#30D158]" />
-                      A4 纸张排版设计工作台
-                    </button>
                   </div>
                 </>
               )}
+            </div>
+
+            <div className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
+
+            {/* 4. 无边框轻量化辅助区（面板开关与更多菜单） */}
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setLeftBarOpen((v) => !v)}
+                title={leftBarOpen ? "收起左侧项目目录 (Ctrl+B)" : "展开左侧项目目录 (Ctrl+B)"}
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
+                  leftBarOpen
+                    ? "bg-[var(--hover-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setBottomPanelOpen((v) => !v)}
+                title={bottomPanelOpen ? "收起底部胶片带 (Ctrl+J)" : "展开底部胶片带 (Ctrl+J)"}
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
+                  bottomPanelOpen
+                    ? "bg-[var(--hover-bg)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <PanelBottom className="h-3.5 w-3.5" strokeWidth={1.6} />
+              </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    setMoreMenuOpen((v) => !v);
+                  }}
+                  title="更多工具与视图（扶正 / 幻灯片 / 熄灯 / 面板布局 / 归档 / 快捷键）"
+                  className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
+                    moreMenuOpen || lightsOut
+                      ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
+                      : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <MoreHorizontal className="h-4 w-4" strokeWidth={1.6} />
+                </button>
+
+                {moreMenuOpen && (
+                  <>
+                    <div
+                      onClick={() => setMoreMenuOpen(false)}
+                      className="fixed inset-0 z-40"
+                    />
+                    <div className="absolute right-0 top-9 z-50 w-60 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/96 p-1.5 text-[12px] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl">
+                      {!collection && (
+                        <button
+                          type="button"
+                          disabled={orientBusy || photos.length === 0}
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            handleAutoOrientRoll();
+                          }}
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Compass className="h-3.5 w-3.5 text-[#E8A849]" />
+                            一键智能扶正整卷
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={filteredPhotos.length === 0}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setSlideshowOpen(true);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)] disabled:opacity-40"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Play className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          全屏幻灯片放映
+                        </span>
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">S</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setLightsOut((v) => !v);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Moon className={`h-3.5 w-3.5 ${lightsOut ? "text-[#E8A849]" : "text-[var(--text-muted)]"}`} />
+                          {lightsOut ? "关闭熄灯模式" : "熄灯模式"}
+                        </span>
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">O</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setGridMode(false);
+                          setLightsOut(false);
+                          setImmersive(true);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Maximize2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          全屏看图
+                        </span>
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">F</span>
+                      </button>
+
+                      {!collection && !isTemp && (
+                        <>
+                          <div className="my-1 h-px bg-white/[0.08]" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              handleAppendFolders();
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                          >
+                            <FolderPlus className="h-3.5 w-3.5 text-[#0A84FF]" />
+                            添加照片文件夹到本项目
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              setShowEditRoll(true);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            编辑项目档案信息
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              toggleArchiveRoll();
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                          >
+                            <Archive
+                              className={`h-3.5 w-3.5 ${
+                                rollStatus === "archived" ? "text-[#34C759]" : "text-[var(--text-muted)]"
+                              }`}
+                            />
+                            {rollStatus === "archived" ? "已归档（切回进行中）" : "标记为已归档"}
+                          </button>
+                        </>
+                      )}
+
+                      {activePhoto && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            invoke("reveal_in_explorer", { path: activePhoto.filePath }).catch(() => {});
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          在资源管理器中定位原片
+                        </button>
+                      )}
+
+                      <div className="my-1 h-px bg-white/[0.08]" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setShowShortcuts(true);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--hover-bg)]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Command className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          快捷键速查
+                        </span>
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">?</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
@@ -2452,6 +2547,30 @@ export default function Workbench({
               </div>
             )}
           </div>
+
+          <div className="shrink-0 space-y-1 border-t border-[var(--border-subtle)] p-2.5">
+            <div className="px-1.5 pb-0.5 text-[11px] font-medium tracking-[0.06em] text-[var(--text-muted)]">
+              创作与排版
+            </div>
+            <button
+              type="button"
+              disabled={filteredPhotos.length === 0}
+              onClick={() => setShowContactExport(true)}
+              className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--hover-bg)] disabled:opacity-40"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#E8A849]" strokeWidth={1.6} />
+              <span className="truncate">4K 接触印样</span>
+            </button>
+            <button
+              type="button"
+              disabled={filteredPhotos.length === 0}
+              onClick={() => setShowPaperLayout(true)}
+              className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--hover-bg)] disabled:opacity-40"
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#30D158]" strokeWidth={1.6} />
+              <span className="truncate">A4 纸张排版</span>
+            </button>
+          </div>
         </aside>
       )}
       <main
@@ -2488,6 +2607,25 @@ export default function Workbench({
           lightsOut ? "bg-[#060608]" : "bg-[var(--bg-canvas)]"
         } ${gridMode ? "p-0" : "p-4"}`}
       >
+        {!immersive && (
+          <button
+            type="button"
+            onClick={() => setLeftBarOpen((v) => !v)}
+            title={leftBarOpen ? "收起左侧目录 (Ctrl+B)" : "展开左侧目录 (Ctrl+B)"}
+            aria-label={leftBarOpen ? "收起左侧目录" : "展开左侧目录"}
+            className={`absolute top-1/2 left-0 z-30 flex h-11 w-3 -translate-y-1/2 items-center justify-center rounded-r border border-l-0 border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 text-[var(--text-muted)] backdrop-blur-sm transition hover:w-3.5 hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] ${
+              lightsOut ? "opacity-15 hover:opacity-100" : "opacity-45 hover:opacity-100"
+            }`}
+          >
+            <svg viewBox="0 0 6 8" className="h-2 w-1.5" aria-hidden="true">
+              {leftBarOpen ? (
+                <polygon points="5,0 5,8 1,4" fill="currentColor" />
+              ) : (
+                <polygon points="1,0 1,8 5,4" fill="currentColor" />
+              )}
+            </svg>
+          </button>
+        )}
         {negSampling && !immersive && (
           <div className="pointer-events-none absolute top-3 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#E8A849]/60 bg-black/85 px-4 py-1.5 text-[12px] font-medium text-[#F5D08A] shadow-xl backdrop-blur-md">
             吸管采样模式：已临时还原原始负片，请点击底片边缘橙色片基（Esc 取消）
@@ -2560,27 +2698,29 @@ export default function Workbench({
 
         {!immersive && !gridMode && !editOpen && filteredPhotos.length > 0 && (
           <div
-            className={`absolute top-3 right-3 z-30 flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-black/55 p-0.5 backdrop-blur-md transition-opacity duration-200 ${
-              lightsOut ? "opacity-15 hover:opacity-100" : "opacity-60 hover:opacity-100"
+            className={`absolute top-3 right-3 z-30 flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-1 py-0.5 shadow-md backdrop-blur-md transition-opacity duration-200 ${
+              lightsOut ? "opacity-20 hover:opacity-100" : "opacity-75 hover:opacity-100"
             }`}
           >
             <button
               type="button"
               onClick={() => setSlideshowOpen(true)}
               title="幻灯机放映 (S)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-primary)] transition hover:bg-[var(--active-bg)] hover:text-[var(--text-primary)]"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
-              <Play className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <Play className="h-3.5 w-3.5" strokeWidth={1.7} />
             </button>
             <button
               type="button"
               onClick={() => setLightsOut((v) => !v)}
               title={lightsOut ? "关闭熄灯模式 (O)" : "熄灯模式 (O)"}
-              className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-[var(--active-bg)] ${
-                lightsOut ? "bg-[var(--active-bg)] text-[#E8A849]" : "text-[var(--text-primary)] hover:text-[var(--text-primary)]"
+              className={`flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-[var(--hover-bg)] ${
+                lightsOut
+                  ? "bg-[var(--active-bg)] text-[#E8A849]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              <Moon className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <Moon className="h-3.5 w-3.5" strokeWidth={1.7} />
             </button>
             <button
               type="button"
@@ -2590,29 +2730,10 @@ export default function Workbench({
                 setImmersive(true);
               }}
               title="全屏看图 (F)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-primary)] transition hover:bg-[var(--active-bg)] hover:text-[var(--text-primary)]"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
-              <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.7} />
             </button>
-            {!collection && !isTemp && (
-              <>
-                <div className="mx-0.5 h-3.5 w-px bg-[var(--active-bg)]" />
-                <button
-                  type="button"
-                  disabled={orientBusy || photos.length === 0}
-                  onClick={handleAutoOrientRoll}
-                  title="一键离线智能扶正整卷"
-                  className={`flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-[var(--active-bg)] disabled:opacity-40 ${
-                    orientBusy ? "text-[#E8A849]" : "text-[var(--text-primary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Compass
-                    className={`h-3.5 w-3.5 ${orientBusy ? "animate-spin" : ""}`}
-                    strokeWidth={1.6}
-                  />
-                </button>
-              </>
-            )}
           </div>
         )}
 
@@ -3354,8 +3475,10 @@ export default function Workbench({
           activeEdit={activeEdit}
           editTab={editTab}
           setEditTab={setEditTab}
-          canUndo={undoStack.length > 0}
-          onUndo={handleUndo}
+          canUndo={Boolean(activePhoto && (editUndoMap[activePhoto.id]?.length ?? 0) > 0)}
+          canRedo={Boolean(activePhoto && (editRedoMap[activePhoto.id]?.length ?? 0) > 0)}
+          onUndo={handlePhotoEditUndo}
+          onRedo={handlePhotoEditRedo}
           onClose={() => setEditOpen(false)}
           onDraftEdit={setDraftEdit}
           onCommitEdit={commitPhotoEdit}
@@ -3704,10 +3827,27 @@ export default function Workbench({
 
       {!immersive && (
         <footer
-          className={`flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 text-[11.5px] text-[var(--text-muted)] select-none transition-opacity duration-300 ${
+          className={`relative flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-3 text-[11.5px] text-[var(--text-muted)] select-none transition-opacity duration-300 ${
             lightsOut ? "opacity-15 hover:opacity-100" : "opacity-100"
           }`}
         >
+          {!gridMode && (
+            <button
+              type="button"
+              onClick={() => setBottomPanelOpen((v) => !v)}
+              title={bottomPanelOpen ? "收起底部胶片带 (Ctrl+J)" : "展开底部胶片带 (Ctrl+J)"}
+              aria-label={bottomPanelOpen ? "收起底部胶片带" : "展开底部胶片带"}
+              className="absolute top-1/2 left-1/2 flex h-5 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] opacity-60 transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] hover:opacity-100"
+            >
+              <svg viewBox="0 0 8 6" className="h-1.5 w-2" aria-hidden="true">
+                {bottomPanelOpen ? (
+                  <polygon points="0,1 8,1 4,5" fill="currentColor" />
+                ) : (
+                  <polygon points="0,5 8,5 4,1" fill="currentColor" />
+                )}
+              </svg>
+            </button>
+          )}
           <div className="flex min-w-0 items-center gap-3">
             <span className="truncate font-medium text-[var(--text-secondary)]">
               {roll.title}

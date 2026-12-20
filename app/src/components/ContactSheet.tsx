@@ -29,6 +29,8 @@ const ContactCard = React.memo(function ContactCard({
 }: ContactCardProps) {
   const thumbSrc = photo.thumbPath ? convertFileSrc(photo.thumbPath) : null;
   const edited = isPhotoEdited(photo.rotation, parsePhotoEdit(photo.editJson));
+  const normRot = ((photo.rotation % 360) + 360) % 360;
+  const isQuarterTurn = normRot === 90 || normRot === 270;
 
   return (
     <div
@@ -81,8 +83,25 @@ const ContactCard = React.memo(function ContactCard({
             alt={photo.fileName}
             loading="lazy"
             decoding="async"
-            style={{ transform: `rotate(${photo.rotation}deg)` }}
-            className="h-full w-full object-contain opacity-100 transition-transform duration-200"
+            style={
+              isQuarterTurn
+                ? {
+                    position: "absolute",
+                    left: "50%",
+                    top: "50%",
+                    width: "66.6667%",
+                    height: "150%",
+                    maxWidth: "none",
+                    maxHeight: "none",
+                    transform: `translate(-50%, -50%) rotate(${photo.rotation}deg)`,
+                  }
+                : { transform: `rotate(${photo.rotation}deg)` }
+            }
+            className={
+              isQuarterTurn
+                ? "object-contain opacity-100 transition-transform duration-200"
+                : "h-full w-full object-contain opacity-100 transition-transform duration-200"
+            }
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center font-mono text-[11px] text-[#5C5C64]">

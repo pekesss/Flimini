@@ -29,10 +29,13 @@ const ThumbCard = React.memo(function ThumbCard({
 }: ThumbCardProps) {
   const thumbSrc = photo.thumbPath ? convertFileSrc(photo.thumbPath) : null;
   const edited = isPhotoEdited(photo.rotation, parsePhotoEdit(photo.editJson));
+  const normRot = ((photo.rotation % 360) + 360) % 360;
+  const isQuarterTurn = normRot === 90 || normRot === 270;
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={(e) => onSelect(e, photo, index)}
       style={{
         position: "absolute",
@@ -41,7 +44,7 @@ const ThumbCard = React.memo(function ThumbCard({
         width: ITEM_WIDTH,
         transform: `translate3d(${index * ITEM_STRIDE}px, 0, 0)`,
       }}
-      className={`group flex h-[92px] flex-col justify-between overflow-hidden rounded-lg border bg-[#121216] p-1 transition-colors duration-150 ${
+      className={`group flex h-[92px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border bg-[#121216] p-1 transition-colors duration-150 ${
         isSelected
           ? "border-[#0A84FF] shadow-[0_0_12px_rgba(10,132,255,0.28)]"
           : isActive
@@ -51,13 +54,44 @@ const ThumbCard = React.memo(function ThumbCard({
           : "border-white/[0.07] hover:border-white/[0.22]"
       }`}
     >
-      <div className="mb-1 flex items-center justify-between px-0.5">
-        <span className="font-mono tabular-nums text-[11px] tracking-wider text-[#E8A849]/85">
-          {String(photo.frameIndex).padStart(2, "0")}
-        </span>
-        <div className="flex items-center gap-1">
+      <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[5px] bg-[#09090B]">
+        {thumbSrc ? (
+          <img
+            src={thumbSrc}
+            alt=""
+            decoding="async"
+            style={
+              isQuarterTurn
+                ? {
+                    position: "absolute",
+                    left: "50%",
+                    top: "50%",
+                    width: 82,
+                    height: 104,
+                    maxWidth: "none",
+                    maxHeight: "none",
+                    transform: `translate(-50%, -50%) rotate(${photo.rotation}deg)`,
+                  }
+                : { transform: `rotate(${photo.rotation}deg)` }
+            }
+            className={
+              isQuarterTurn
+                ? "object-contain object-center opacity-100"
+                : "max-h-full max-w-full object-contain opacity-100"
+            }
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center font-mono text-[11px] text-[#5C5C64]">
+            #{photo.frameIndex}
+          </div>
+        )}
+
+        <div className="absolute top-1 left-1 z-10 flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 backdrop-blur-sm">
+          <span className="font-mono tabular-nums text-[10px] leading-none tracking-wider text-[#E8A849]/95">
+            {String(photo.frameIndex).padStart(2, "0")}
+          </span>
           {edited && (
-            <span title="已编辑" className="h-1.5 w-1.5 rounded-full bg-white/60" />
+            <span title="已编辑" className="h-1.5 w-1.5 rounded-full bg-white/75" />
           )}
           {photo.pickStatus === "picked" && (
             <span className="h-1.5 w-1.5 rounded-full bg-[#34C759]" />
@@ -66,22 +100,6 @@ const ThumbCard = React.memo(function ThumbCard({
             <span className="h-1.5 w-1.5 rounded-full bg-[#E5484D]" />
           )}
         </div>
-      </div>
-
-      <div className="relative flex-1 overflow-hidden rounded-[4px] bg-[#09090B]">
-        {thumbSrc ? (
-          <img
-            src={thumbSrc}
-            alt=""
-            decoding="async"
-            style={{ transform: `rotate(${photo.rotation}deg)` }}
-            className="h-full w-full object-cover opacity-100"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center font-mono text-[11px] text-[#5C5C64]">
-            #{photo.frameIndex}
-          </div>
-        )}
 
         <span
           role="checkbox"
@@ -103,7 +121,7 @@ const ThumbCard = React.memo(function ThumbCard({
           </span>
         )}
       </div>
-    </button>
+    </div>
   );
 });
 

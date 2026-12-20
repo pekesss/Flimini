@@ -8,6 +8,7 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Pipette,
+  Redo2,
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
@@ -53,7 +54,9 @@ export interface EditPanelProps {
   editTab: "color" | "geometry";
   setEditTab: (tab: "color" | "geometry") => void;
   canUndo: boolean;
+  canRedo: boolean;
   onUndo: () => void;
+  onRedo: () => void;
   onClose: () => void;
   onDraftEdit: (next: PhotoEditParams) => void;
   onCommitEdit: (photo: PhotoItem, edit: PhotoEditParams, rotation?: number) => void;
@@ -94,7 +97,9 @@ function EditPanel({
   editTab,
   setEditTab,
   canUndo,
+  canRedo,
   onUndo,
+  onRedo,
   onClose,
   onDraftEdit,
   onCommitEdit,
@@ -165,17 +170,26 @@ function EditPanel({
           <button
             onClick={onUndo}
             disabled={!canUndo}
-            title="撤销上一步 (Ctrl+Z)"
+            title="返回上一步 (Ctrl+Z)"
             className="flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)] disabled:opacity-25"
           >
             <Undo2 className="h-3 w-3" strokeWidth={1.6} />
           </button>
           <button
+            onClick={onRedo}
+            disabled={!canRedo}
+            title="下一步 / 重做 (Ctrl+Y / Ctrl+Shift+Z)"
+            className="flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)] disabled:opacity-25"
+          >
+            <Redo2 className="h-3 w-3" strokeWidth={1.6} />
+          </button>
+          <button
             onClick={() => {
               setAutoSession(null);
-              onCommitEdit(activePhoto, { ...DEFAULT_PHOTO_EDIT }, 0);
+              onCommitEdit(activePhoto, { ...DEFAULT_PHOTO_EDIT });
             }}
-            disabled={!isPhotoEdited(activePhoto.rotation, activeEdit)}
+            disabled={!isPhotoEdited(0, activeEdit)}
+            title="复原调色、曲线、负片与裁剪（保留照片扶正方向）"
             className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[#E8A849] transition hover:bg-[var(--hover-bg)] disabled:opacity-30"
           >
             复原

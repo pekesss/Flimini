@@ -49,6 +49,7 @@ import {
 import CropOverlay from "./CropOverlay";
 import ExportModal from "./ExportModal";
 import ColorGradeFilter from "./ColorGradeFilter";
+import GradedImage from "./GradedImage";
 import WindowControls from "./WindowControls";
 import ProSlider from "./ProSlider";
 import HistogramChart from "./HistogramChart";
@@ -235,6 +236,7 @@ export default function Workbench({
   const [autoBusy, setAutoBusy] = useState(false);
   const [negBusy, setNegBusy] = useState(false);
   const [negSampling, setNegSampling] = useState(false);
+  const [gpuMode, setGpuMode] = useState<"webgl2" | "webgl" | "svg">("svg");
   const [orientBusy, setOrientBusy] = useState(false);
   const [orientProgress, setOrientProgress] = useState<{ done: number; total: number } | null>(
     null
@@ -757,11 +759,18 @@ export default function Workbench({
       ]);
       setRedoStack([]);
 
-      await invoke("update_photo_edit", {
+      const nextThumbPath = await invoke<string | null>("update_photo_edit", {
         photoId: photo.id,
         rotation: nextRot,
         editJson: nextJson,
       });
+      if (nextThumbPath !== undefined) {
+        setPhotos((prev) =>
+          prev.map((item) =>
+            item.id === photo.id ? { ...item, thumbPath: nextThumbPath } : item
+          )
+        );
+      }
       onRollUpdated();
     },
     [onRollUpdated]
@@ -869,11 +878,18 @@ export default function Workbench({
       rotation: last.prevRotation,
     });
     if (last.prevEditJson !== last.nextEditJson) {
-      await invoke("update_photo_edit", {
+      const nextThumbPath = await invoke<string | null>("update_photo_edit", {
         photoId: last.photoId,
         rotation: last.prevRotation,
         editJson: last.prevEditJson,
       });
+      if (nextThumbPath !== undefined) {
+        setPhotos((prev) =>
+          prev.map((item) =>
+            item.id === last.photoId ? { ...item, thumbPath: nextThumbPath } : item
+          )
+        );
+      }
     }
     onRollUpdated();
   }, [undoStack, onRollUpdated]);
@@ -904,11 +920,18 @@ export default function Workbench({
       rotation: last.nextRotation,
     });
     if (last.prevEditJson !== last.nextEditJson) {
-      await invoke("update_photo_edit", {
+      const nextThumbPath = await invoke<string | null>("update_photo_edit", {
         photoId: last.photoId,
         rotation: last.nextRotation,
         editJson: last.nextEditJson,
       });
+      if (nextThumbPath !== undefined) {
+        setPhotos((prev) =>
+          prev.map((item) =>
+            item.id === last.photoId ? { ...item, thumbPath: nextThumbPath } : item
+          )
+        );
+      }
     }
     onRollUpdated();
   }, [redoStack, onRollUpdated]);
@@ -2598,6 +2621,15 @@ export default function Workbench({
                   setCompareLoupe({ active: true, nx, ny });
                 };
 
+                const pEdit = parsePhotoEdit(p.editJson);
+                const pUsingRenderedThumb =
+                  !p.previewPath && Boolean(src && src.includes("rendered_thumb"));
+                const pGraded = hasColorEdits(pEdit) && !pUsingRenderedThumb;
+                const pFilterId = `flimini-grade-cmp-${p.id}`;
+                const pFlipX = pEdit.flipH ? -1 : 1;
+                const pFlipY = pEdit.flipV ? -1 : 1;
+                const pTransform = `rotate(${p.rotation}deg) scale(${pFlipX}, ${pFlipY})`;
+
                 return (
                   <div
                     key={p.id}
@@ -2619,12 +2651,16 @@ export default function Workbench({
                         : "border-[var(--border-subtle)]"
                     }`}
                   >
+                    {pGraded && <ColorGradeFilter id={pFilterId} edit={pEdit} />}
                     {src ? (
                       <img
                         src={src}
                         alt={p.fileName}
                         draggable={false}
-                        style={{ transform: `rotate(${p.rotation}deg)` }}
+                        style={{
+                          transform: pTransform,
+                          filter: pGraded ? `url(#${pFilterId})` : undefined,
+                        }}
                         className={`max-h-full max-w-full object-contain transition-[filter,transform] duration-150 ${
                           compareLoupe.active ? "brightness-[0.52]" : ""
                         }`}
@@ -2657,7 +2693,9 @@ export default function Workbench({
                             backgroundSize: `${loupeZoom * 100}%`,
                             backgroundPosition: `${compareLoupe.nx * 100}% ${compareLoupe.ny * 100}%`,
                             backgroundRepeat: "no-repeat",
-                            filter: "brightness(1.15) contrast(1.06)",
+                            filter: pGraded
+                              ? `url(#${pFilterId}) brightness(1.15) contrast(1.06)`
+                              : "brightness(1.15) contrast(1.06)",
                             boxShadow:
                               "inset 0 0 26px 8px rgba(0,0,0,0.58), inset 0 0 0 1.5px rgba(8,8,10,0.95)",
                           }}
@@ -2762,9 +2800,12 @@ export default function Workbench({
                   !inGeometryEdit && hasCrop
                     ? `inset(${activeEdit.cropY * 100}% ${(1 - activeEdit.cropX - activeEdit.cropW) * 100}% ${(1 - activeEdit.cropY - activeEdit.cropH) * 100}% ${activeEdit.cropX * 100}%)`
                     : undefined;
-                const colorFilterUrl = hasColorEdits(activeEdit)
-                  ? "url(#flimini-grade-main)"
-                  : undefined;
+                const usingRenderedThumbFallback =
+                  !activePhoto.previewPath && Boolean(activeSrc && activeSrc.includes("rendered_thumb"));
+                const colorFilterUrl =
+                  hasColorEdits(activeEdit) && !usingRenderedThumbFallback
+                    ? "url(#flimini-grade-main)"
+                    : undefined;
 
                 if (splitCompare === "side") {
                   return (
@@ -2891,16 +2932,15 @@ export default function Workbench({
                         !inGeometryEdit && loupeActive ? "brightness-[0.55]" : ""
                       }`}
                     >
-                      <img
+                      <GradedImage
                         src={activeSrc}
+                        edit={activeEdit}
+                        filterId="flimini-grade-main"
+                        bypass={showBefore || negSampling || usingRenderedThumbFallback}
+                        preferGpu
                         alt={activePhoto.fileName}
-                        draggable={false}
-                        onLoad={(e) => {
-                          const img = e.currentTarget;
-                          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-                            setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
-                          }
-                        }}
+                        onImageReady={(w, h) => setNaturalSize({ w, h })}
+                        onGpuStatusChange={setGpuMode}
                         style={{
                           position: "absolute",
                           left: "50%",
@@ -2912,7 +2952,6 @@ export default function Workbench({
                           transform: showBefore
                             ? `translate(-50%, -50%) rotate(${activePhoto.rotation}deg)`
                             : `translate(-50%, -50%) rotate(${activePhoto.rotation + activeEdit.straighten}deg) scale(${sScale * flipX}, ${sScale * flipY})`,
-                          filter: showBefore || negSampling ? undefined : colorFilterUrl,
                         }}
                         className={`object-fill transition-opacity duration-150 ${
                           activePhoto.pickStatus === "rejected" ? "opacity-45" : "opacity-100"
@@ -3152,8 +3191,11 @@ export default function Workbench({
                             height: unrotH * loupeZoom,
                             maxWidth: "none",
                             maxHeight: "none",
-                            transform: `translate(-50%, -50%) rotate(${activePhoto.rotation}deg)`,
-                            filter: "brightness(1.15) contrast(1.06)",
+                            transform: `translate(-50%, -50%) rotate(${activePhoto.rotation}deg) scale(${showBefore || negSampling ? 1 : activeEdit.flipH ? -1 : 1}, ${showBefore || negSampling ? 1 : activeEdit.flipV ? -1 : 1})`,
+                            filter:
+                              !showBefore && !negSampling && hasColorEdits(activeEdit)
+                                ? "url(#flimini-grade-main) brightness(1.15) contrast(1.06)"
+                                : "brightness(1.15) contrast(1.06)",
                           }}
                         />
                       </div>
@@ -4239,6 +4281,20 @@ export default function Workbench({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-3">
+            {hasColorEdits(activeEdit) && (
+              <span
+                title={
+                  gpuMode === "webgl2"
+                    ? "当前调色使用 WebGL2 GPU 着色器实时渲染"
+                    : gpuMode === "webgl"
+                    ? "当前调色使用 WebGL GPU 着色器实时渲染"
+                    : "当前调色使用数学一致 SVG 滤镜渲染"
+                }
+                className="font-mono text-[11px] text-[#E8A849]/90 uppercase"
+              >
+                {gpuMode === "webgl2" ? "WebGL2 GPU" : gpuMode === "webgl" ? "WebGL GPU" : "SVG LUT"}
+              </span>
+            )}
             <span className="font-mono tabular-nums">放大镜 {loupeZoom.toFixed(1)}×</span>
             {onOpenPalette && (
               <button

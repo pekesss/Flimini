@@ -640,7 +640,9 @@ export default function PaperLayoutModal({
                     ? convertFileSrc(photo.thumbPath)
                     : null;
                 const edit = photo ? parsePhotoEdit(photo.editJson) : null;
-                const graded = edit ? hasColorEdits(edit) : false;
+                const usingRenderedThumbFallback =
+                  !photo?.previewPath && Boolean(src && src.includes("rendered_thumb"));
+                const graded = edit ? hasColorEdits(edit) && !usingRenderedThumbFallback : false;
                 const filterId = `paper-grade-${slot.id}`;
                 const active = selection?.kind === "photo" && selection.id === slot.id;
                 return (

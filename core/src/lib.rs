@@ -11,9 +11,9 @@ use cache::{
 };
 use chrono::Utc;
 use export::{
-    analyze_auto_enhance, render_contact_sheet, render_paper_layout, run_export_batch,
-    BorderConfig, ColorGradePatch, ContactSheetOptions, ExportOptions, ExportPhotoJob,
-    ExportRollMeta, PaperLayoutOptions, PaperPhotoSlot, PaperTextItem,
+    analyze_auto_enhance, ensure_rendered_thumb, render_contact_sheet, render_paper_layout,
+    run_export_batch, BorderConfig, ColorGradePatch, ContactSheetOptions, ExportOptions,
+    ExportPhotoJob, ExportRollMeta, PaperLayoutOptions, PaperPhotoSlot, PaperTextItem,
 };
 use watermark::WatermarkConfig;
 use library::{
@@ -36,6 +36,17 @@ struct AppDb {
     conn: Mutex<Connection>,
     path: PathBuf,
     cache_dir: PathBuf,
+}
+
+fn resolve_display_thumb(cache_dir: &Path, photo_id: &str, edit_json: &str) -> Option<String> {
+    let raw_thumb = cached_file_path(cache_dir, photo_id, CacheTier::Thumb);
+    if !raw_thumb.exists() {
+        return None;
+    }
+    if let Some(rendered) = ensure_rendered_thumb(cache_dir, photo_id, &raw_thumb, edit_json) {
+        return Some(rendered.to_string_lossy().to_string());
+    }
+    Some(raw_thumb.to_string_lossy().to_string())
 }
 
 #[derive(Serialize)]
@@ -604,22 +615,21 @@ fn list_rolls(state: State<AppDb>) -> Result<Vec<RollSummary>, String> {
     }
 
     let mut cover_stmt = conn
-        .prepare("SELECT id FROM photos WHERE roll_id = ?1 ORDER BY frame_index ASC LIMIT 3")
+        .prepare("SELECT id, COALESCE(edit_json, '{}') FROM photos WHERE roll_id = ?1 ORDER BY frame_index ASC LIMIT 3")
         .map_err(|e| e.to_string())?;
 
     for roll in &mut result {
         if roll.total_photos == 0 {
             continue;
         }
-        let ids: Vec<String> = cover_stmt
-            .query_map(params![roll.id], |row| row.get(0))
+        let items: Vec<(String, String)> = cover_stmt
+            .query_map(params![roll.id], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(|e| e.to_string())?
             .filter_map(|r| r.ok())
             .collect();
-        for pid in ids {
-            let p = cached_file_path(&state.cache_dir, &pid, CacheTier::Thumb);
-            if p.exists() {
-                roll.cover_thumbs.push(p.to_string_lossy().to_string());
+        for (pid, edit_json) in items {
+            if let Some(p) = resolve_display_thumb(&state.cache_dir, &pid, &edit_json) {
+                roll.cover_thumbs.push(p);
             }
         }
     }
@@ -1067,7 +1077,8 @@ fn list_roll_photos(state: State<AppDb>, roll_id: String) -> Result<Vec<PhotoIte
     let rows = stmt
         .query_map(params![roll_id], |row| {
             let id: String = row.get(0)?;
-            let thumb = cached_file_path(&state.cache_dir, &id, CacheTier::Thumb);
+            let edit_json: String = row.get(10)?;
+            let thumb_path = resolve_display_thumb(&state.cache_dir, &id, &edit_json);
             let preview = cached_file_path(&state.cache_dir, &id, CacheTier::Preview);
             Ok(PhotoItem {
                 id,
@@ -1080,8 +1091,8 @@ fn list_roll_photos(state: State<AppDb>, roll_id: String) -> Result<Vec<PhotoIte
                 pick_status: row.get(7)?,
                 rating: row.get(8)?,
                 rotation: row.get(9)?,
-                edit_json: row.get(10)?,
-                thumb_path: thumb.exists().then(|| thumb.to_string_lossy().to_string()),
+                edit_json,
+                thumb_path,
                 preview_path: preview
                     .exists()
                     .then(|| preview.to_string_lossy().to_string()),
@@ -1176,21 +1187,23 @@ fn update_photo_edit(
     photo_id: String,
     rotation: i64,
     edit_json: String,
-) -> Result<(), String> {
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let normalized = rotation.rem_euclid(360);
-    conn.execute(
-        "UPDATE photos SET rotation = ?1, edit_json = ?2 WHERE id = ?3",
-        params![normalized, edit_json, photo_id],
-    )
-    .map_err(|e| e.to_string())?;
-    let now = Utc::now().to_rfc3339();
-    conn.execute(
-        "UPDATE rolls SET updated_at = ?1 WHERE id = (SELECT roll_id FROM photos WHERE id = ?2)",
-        params![now, photo_id],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+) -> Result<Option<String>, String> {
+    {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        let normalized = rotation.rem_euclid(360);
+        conn.execute(
+            "UPDATE photos SET rotation = ?1, edit_json = ?2 WHERE id = ?3",
+            params![normalized, edit_json, photo_id],
+        )
+        .map_err(|e| e.to_string())?;
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE rolls SET updated_at = ?1 WHERE id = (SELECT roll_id FROM photos WHERE id = ?2)",
+            params![now, photo_id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(resolve_display_thumb(&state.cache_dir, &photo_id, &edit_json))
 }
 
 #[tauri::command]
@@ -1442,6 +1455,7 @@ fn sync_color_to_roll(
     };
 
     let count = rows.len();
+    let mut updated_pairs: Vec<(String, String)> = Vec::with_capacity(count);
     {
         let mut update_stmt = tx
             .prepare("UPDATE photos SET edit_json = ?1 WHERE id = ?2")
@@ -1475,6 +1489,7 @@ fn sync_color_to_roll(
             update_stmt
                 .execute(params![merged, pid])
                 .map_err(|e| e.to_string())?;
+            updated_pairs.push((pid, merged));
         }
     }
 
@@ -1485,6 +1500,16 @@ fn sync_color_to_roll(
     )
     .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
+    drop(conn);
+
+    // Parallel-refresh derived rendered thumbnails for the synced roll
+    let cache_dir = state.cache_dir.clone();
+    updated_pairs.par_iter().for_each(|(pid, merged)| {
+        let raw_thumb = cached_file_path(&cache_dir, pid, CacheTier::Thumb);
+        if raw_thumb.exists() {
+            let _ = ensure_rendered_thumb(&cache_dir, pid, &raw_thumb, merged);
+        }
+    });
     Ok(count)
 }
 
@@ -1922,7 +1947,8 @@ fn list_collection_photos(
     let rows = stmt
         .query_map(params![collection_id], |row| {
             let id: String = row.get(0)?;
-            let thumb = cached_file_path(&state.cache_dir, &id, CacheTier::Thumb);
+            let edit_json: String = row.get(9)?;
+            let thumb_path = resolve_display_thumb(&state.cache_dir, &id, &edit_json);
             let preview = cached_file_path(&state.cache_dir, &id, CacheTier::Preview);
             Ok(PhotoItem {
                 id,
@@ -1935,8 +1961,8 @@ fn list_collection_photos(
                 pick_status: row.get(6)?,
                 rating: row.get(7)?,
                 rotation: row.get(8)?,
-                edit_json: row.get(9)?,
-                thumb_path: thumb.exists().then(|| thumb.to_string_lossy().to_string()),
+                edit_json,
+                thumb_path,
                 preview_path: preview
                     .exists()
                     .then(|| preview.to_string_lossy().to_string()),

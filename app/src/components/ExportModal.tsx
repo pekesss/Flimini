@@ -750,9 +750,12 @@ export default function ExportModal({
                               maxWidth: "none",
                               maxHeight: "none",
                               transform: `translate(-50%, -50%) rotate(${previewPhoto.rotation + previewEdit.straighten}deg) scale(${sScale * fx}, ${sScale * fy})`,
-                              filter: hasColorEdits(previewEdit)
-                                ? "url(#flimini-grade-export)"
-                                : undefined,
+                              filter:
+                                hasColorEdits(previewEdit) &&
+                                (Boolean(previewPhoto?.previewPath) ||
+                                  !previewSrc?.includes("rendered_thumb"))
+                                  ? "url(#flimini-grade-export)"
+                                  : undefined,
                             }}
                             className="object-fill"
                           />

@@ -420,8 +420,12 @@ export default function SlideshowOverlay({
             </div>
           )}
 
-          {activeGraded && <ColorGradeFilter id="projector-grade-curr" edit={currentEdit} />}
-          {prevGraded && <ColorGradeFilter id="projector-grade-prev" edit={prevEdit} />}
+          {activeGraded && !src?.includes("rendered_thumb") && (
+            <ColorGradeFilter id="projector-grade-curr" edit={currentEdit} />
+          )}
+          {prevGraded && !prevSrc?.includes("rendered_thumb") && (
+            <ColorGradeFilter id="projector-grade-prev" edit={prevEdit} />
+          )}
 
           {style === "rollei" && prevSrc && previous && (
             <img

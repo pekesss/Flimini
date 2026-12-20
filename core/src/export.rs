@@ -1605,6 +1605,164 @@ pub fn render_paper_layout(
     Ok(opts.output_path.to_string_lossy().to_string())
 }
 
+fn fnv1a_64_str(seed: u64, s: &str) -> u64 {
+    let mut h = seed;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn fnv1a_64_f64(seed: u64, v: f64) -> u64 {
+    let normalized = if v.abs() < 1e-9 { 0.0 } else { v };
+    let mut h = seed;
+    for b in normalized.to_bits().to_le_bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn has_thumb_visual_edits(edit: &PhotoEditParams) -> bool {
+    edit.flip_h
+        || edit.flip_v
+        || edit.invert
+        || edit.neg_enabled
+        || edit.temperature.abs() > 0.01
+        || edit.tint.abs() > 0.01
+        || edit.exposure.abs() > 0.005
+        || edit.highlights.abs() > 0.01
+        || edit.shadows.abs() > 0.01
+        || edit.contrast.abs() > 0.01
+        || edit.vibrance.abs() > 0.01
+        || is_curve_modified(&edit.curve_rgb)
+        || is_curve_modified(&edit.curve_r)
+        || is_curve_modified(&edit.curve_g)
+        || is_curve_modified(&edit.curve_b)
+}
+
+fn thumb_edit_signature(edit: &PhotoEditParams) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    h = fnv1a_64_str(h, if edit.flip_h { "fh1" } else { "fh0" });
+    h = fnv1a_64_str(h, if edit.flip_v { "fv1" } else { "fv0" });
+    h = fnv1a_64_str(h, if edit.invert { "inv1" } else { "inv0" });
+    h = fnv1a_64_str(h, if edit.neg_enabled { "neg1" } else { "neg0" });
+    h = fnv1a_64_str(h, &edit.neg_mode.to_ascii_lowercase());
+    h = fnv1a_64_f64(h, (edit.temperature * 100.0).round() / 100.0);
+    h = fnv1a_64_f64(h, (edit.tint * 100.0).round() / 100.0);
+    h = fnv1a_64_f64(h, (edit.exposure * 1000.0).round() / 1000.0);
+    h = fnv1a_64_f64(h, (edit.highlights * 100.0).round() / 100.0);
+    h = fnv1a_64_f64(h, (edit.shadows * 100.0).round() / 100.0);
+    h = fnv1a_64_f64(h, (edit.contrast * 100.0).round() / 100.0);
+    h = fnv1a_64_f64(h, (edit.vibrance * 100.0).round() / 100.0);
+    for c in &edit.neg_base_rgb {
+        h = fnv1a_64_f64(h, (*c * 10000.0).round() / 10000.0);
+    }
+    for c in &edit.neg_d_low {
+        h = fnv1a_64_f64(h, (*c * 10000.0).round() / 10000.0);
+    }
+    for c in &edit.neg_d_high {
+        h = fnv1a_64_f64(h, (*c * 10000.0).round() / 10000.0);
+    }
+    h = fnv1a_64_f64(h, (edit.neg_gamma * 1000.0).round() / 1000.0);
+    h = fnv1a_64_f64(h, (edit.neg_black * 1000.0).round() / 1000.0);
+    h = fnv1a_64_f64(h, (edit.neg_roll * 100.0).round() / 100.0);
+    for curve in [&edit.curve_rgb, &edit.curve_r, &edit.curve_g, &edit.curve_b] {
+        h = fnv1a_64_f64(h, curve.len() as f64);
+        for pt in curve {
+            h = fnv1a_64_f64(h, (pt[0] * 10000.0).round() / 10000.0);
+            h = fnv1a_64_f64(h, (pt[1] * 10000.0).round() / 10000.0);
+        }
+    }
+    h
+}
+
+fn cleanup_stale_rendered_thumbs(dir: &Path, photo_id: &str, keep_name: Option<&str>) {
+    let prefix = format!("{photo_id}_");
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let fname = entry.file_name();
+        let name = fname.to_string_lossy();
+        if name.starts_with(&prefix) && name.ends_with(".jpg") {
+            if let Some(keep) = keep_name {
+                if name == keep {
+                    continue;
+                }
+            }
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Generates (or reuses) a derived 360px thumbnail with color grading, negative inversion,
+/// tone curve, and H/V flips baked in. Does NOT bake 90/180/270° rotation because frontend
+/// thumbnail views apply CSS rotation uniformly.
+pub fn ensure_rendered_thumb(
+    cache_dir: &Path,
+    photo_id: &str,
+    raw_thumb_path: &Path,
+    edit_json: &str,
+) -> Option<PathBuf> {
+    let edit: PhotoEditParams = serde_json::from_str(edit_json).unwrap_or_default();
+    let dir = cache_dir.join("rendered_thumb");
+
+    if !has_thumb_visual_edits(&edit) {
+        if dir.exists() {
+            cleanup_stale_rendered_thumbs(&dir, photo_id, None);
+        }
+        return None;
+    }
+
+    if !raw_thumb_path.exists() {
+        return None;
+    }
+
+    let sig = thumb_edit_signature(&edit);
+    let file_name = format!("{photo_id}_{sig:016x}.jpg");
+    let target = dir.join(&file_name);
+    if target.exists() {
+        return Some(target);
+    }
+
+    fs::create_dir_all(&dir).ok()?;
+    let img = ImageReader::open(raw_thumb_path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    let mut rgb = img.to_rgb8();
+
+    if edit.flip_h {
+        rgb = image::imageops::flip_horizontal(&rgb);
+    }
+    if edit.flip_v {
+        rgb = image::imageops::flip_vertical(&rgb);
+    }
+    apply_color_grade(&mut rgb, &edit);
+
+    let (w, h) = rgb.dimensions();
+    let tmp_name = format!(".{photo_id}_{sig:016x}.tmp.jpg");
+    let tmp_path = dir.join(tmp_name);
+    {
+        let file = File::create(&tmp_path).ok()?;
+        let mut writer = BufWriter::new(file);
+        let mut encoder = JpegEncoder::new_with_quality(&mut writer, 86);
+        encoder
+            .encode(rgb.as_raw(), w, h, image::ExtendedColorType::Rgb8)
+            .ok()?;
+    }
+    if fs::rename(&tmp_path, &target).is_err() {
+        let _ = fs::remove_file(&tmp_path);
+        return None;
+    }
+    cleanup_stale_rendered_thumbs(&dir, photo_id, Some(&file_name));
+    Some(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1632,5 +1790,31 @@ mod tests {
             assert!(y + 1e-6 >= prev, "non-monotonic at x={x}: {y} < {prev}");
             prev = y;
         }
+    }
+
+    #[test]
+    fn rendered_thumb_generates_and_cleans_up_on_reset() {
+        let tmp_cache = std::env::temp_dir().join("flimini_test_rendered_thumb_cache");
+        let _ = fs::remove_dir_all(&tmp_cache);
+        let raw_dir = tmp_cache.join("thumb");
+        fs::create_dir_all(&raw_dir).unwrap();
+        let raw_path = raw_dir.join("p1.jpg");
+        let src = RgbImage::from_pixel(32, 24, Rgb([210, 40, 30]));
+        src.save(&raw_path).unwrap();
+
+        // Inverted edit produces derived thumb with inverted brightness
+        let derived = ensure_rendered_thumb(&tmp_cache, "p1", &raw_path, r#"{"invert":true}"#)
+            .expect("derived thumb should be created");
+        assert!(derived.exists());
+        let decoded = ImageReader::open(&derived).unwrap().decode().unwrap().to_rgb8();
+        let px = decoded.get_pixel(16, 12).0;
+        assert!(px[0] < 80 && px[1] > 180 && px[2] > 180, "unexpected inverted px: {:?}", px);
+
+        // Reset edit removes derived thumb and returns None
+        let after_reset = ensure_rendered_thumb(&tmp_cache, "p1", &raw_path, "{}");
+        assert!(after_reset.is_none());
+        assert!(!derived.exists());
+
+        let _ = fs::remove_dir_all(&tmp_cache);
     }
 }

@@ -331,6 +331,15 @@ export interface ImportFolderInput {
   transferMode: TransferMode;
 }
 
+export interface BatchImportItem {
+  folderPath: string;
+  title?: string | null;
+  filmStock?: string | null;
+  camera?: string | null;
+  lens?: string | null;
+  labName?: string | null;
+}
+
 export interface BatchImportInput {
   folderPaths: string[];
   transferMode: TransferMode;
@@ -338,6 +347,7 @@ export interface BatchImportInput {
   camera: string | null;
   lens: string | null;
   labName: string | null;
+  items?: BatchImportItem[];
 }
 
 export interface BatchImportResult {

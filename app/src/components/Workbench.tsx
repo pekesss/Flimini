@@ -22,6 +22,7 @@ import {
   FolderOutput,
   FolderPlus,
   Heart,
+  Image as ImageIcon,
   LayoutGrid,
   Loader2,
   Maximize2,
@@ -134,7 +135,10 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
     title: "视图与观片",
     items: [
       { key: "G", desc: "网格视图（双击回单图）" },
-      { key: "左键长按 / Space", desc: "放大镜查焦点（滚轮调倍率）" },
+      { key: "左键长按", desc: "放大镜查焦点（任意缩放可用，滚轮调倍率）" },
+      { key: "Ctrl + 滚轮", desc: "以鼠标为中心放大 / 缩小照片" },
+      { key: "Space + 左键", desc: "按住空格拖动平移画布" },
+      { key: "Ctrl + 0 / ±", desc: "适应窗口 / 步进缩放" },
       { key: "C", desc: "进入 / 退出 2～4 张并排对比" },
       { key: "O", desc: "熄灯模式（压暗四周界面，右键退出）" },
       { key: "S", desc: "幻灯机放映" },
@@ -149,6 +153,9 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
       { key: "Y", desc: "原图前后对比（拉帘分屏 / 左右双图）" },
       { key: "\\", desc: "按住瞬间对比未编辑原片（Before）" },
       { key: "L / R", desc: "逆时针 / 顺时针旋转 90°" },
+      { key: "Ctrl + A / D", desc: "全选当前筛选照片 / 取消全选" },
+      { key: "Ctrl + C / V", desc: "复制 / 粘贴调色参数（保留各图裁剪旋转）" },
+      { key: "Ctrl + X", desc: "将选中照片标记为未选（不删原片）" },
       { key: "Ctrl + Z", desc: "撤销（Ctrl+Y / +Shift 重做）" },
     ],
   },
@@ -249,6 +256,34 @@ export default function Workbench({
   const [lightsOut, setLightsOut] = useState(false);
   const [mouseLoupeHeld, setMouseLoupeHeld] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const [stageZoom, setStageZoom] = useState(1);
+  const [stagePan, setStagePan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const [filmstripHeight, setFilmstripHeight] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem("flimini.filmstripHeight"));
+      return Number.isFinite(v) && v >= 84 && v <= 220 ? v : 112;
+    } catch {
+      return 112;
+    }
+  });
+  const [leftPanelWidth, setLeftPanelWidth] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem("flimini.wbLeftWidth"));
+      return Number.isFinite(v) && v >= 168 && v <= 340 ? v : 204;
+    } catch {
+      return 204;
+    }
+  });
+  const [editPanelWidth, setEditPanelWidth] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem("flimini.editPanelWidth"));
+      return Number.isFinite(v) && v >= 264 && v <= 440 ? v : 288;
+    } catch {
+      return 288;
+    }
+  });
   const [loupeZoom, setLoupeZoom] = useState<number>(() => loadAppSettings().defaultLoupeZoom);
   const [showBefore, setShowBefore] = useState(false);
   const [splitCompare, setSplitCompare] = useState<"off" | "curtain" | "side">("off");
@@ -303,6 +338,7 @@ export default function Workbench({
   const frameRef = useRef<HTMLDivElement | null>(null);
   const lastStageWheelRef = useRef<number>(0);
   const requestedPreviewIds = useRef<Set<string>>(new Set());
+  const copiedColorRef = useRef<Partial<PhotoEditParams> | null>(null);
   const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
   const [previewRetryTick, setPreviewRetryTick] = useState(0);
 
@@ -316,7 +352,97 @@ export default function Workbench({
     };
   }, [immersive]);
 
-  const loupeActive = mouseLoupeHeld || spaceHeld;
+  const loupeActive = mouseLoupeHeld;
+
+  const resetStageView = useCallback(() => {
+    setStageZoom(1);
+    setStagePan({ x: 0, y: 0 });
+  }, []);
+
+  const stageZoomRef = useRef(stageZoom);
+  stageZoomRef.current = stageZoom;
+
+  useEffect(() => {
+    resetStageView();
+  }, [activeId, splitCompare, resetStageView]);
+
+  useEffect(() => {
+    if (editOpen && editTab === "geometry") {
+      resetStageView();
+    }
+  }, [editOpen, editTab, resetStageView]);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (gridMode || compareMode || splitCompare !== "off") return;
+      if (editOpen && editTab === "geometry") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const prev = stageZoomRef.current;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      let next = Math.min(8, Math.max(0.5, prev * factor));
+      if (next >= 0.96 && next <= 1.04) next = 1;
+      next = Math.round(next * 100) / 100;
+      if (next <= 1) {
+        setStageZoom(next);
+        setStagePan({ x: 0, y: 0 });
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const ratio = next / prev;
+      setStageZoom(next);
+      setStagePan((p) => ({
+        x: Math.round(dx - (dx - p.x) * ratio),
+        y: Math.round(dy - (dy - p.y) * ratio),
+      }));
+    };
+    el.addEventListener("wheel", onNativeWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onNativeWheel);
+  }, [gridMode, compareMode, splitCompare, editOpen, editTab]);
+
+  const startPanelResize = useCallback(
+    (
+      axis: "x" | "y",
+      initial: number,
+      min: number,
+      max: number,
+      invert: boolean,
+      setter: (v: number) => void,
+      storageKey: string
+    ) =>
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const startPos = axis === "x" ? e.clientX : e.clientY;
+        let latest = initial;
+        document.body.style.userSelect = "none";
+        document.body.style.cursor = axis === "x" ? "col-resize" : "row-resize";
+        const onMove = (ev: PointerEvent) => {
+          const delta = (axis === "x" ? ev.clientX : ev.clientY) - startPos;
+          latest = Math.min(max, Math.max(min, Math.round(initial + (invert ? -delta : delta))));
+          setter(latest);
+        };
+        const onUp = () => {
+          document.body.style.userSelect = "";
+          document.body.style.cursor = "";
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          try {
+            localStorage.setItem(storageKey, String(latest));
+          } catch {}
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      },
+    []
+  );
 
   const barrelMapUrl = useMemo(() => {
     const size = 128;
@@ -545,6 +671,38 @@ export default function Workbench({
       unrotH: isQuarter ? w : h,
     };
   }, [activePhoto, stageSize.w, stageSize.h, naturalSize.w, naturalSize.h, immersive, editOpen]);
+
+  const handleSelectAll = useCallback(() => {
+    setSelectedIds(new Set(filteredPhotos.map((p) => p.id)));
+  }, [filteredPhotos]);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
+
+  const handleInvertSelection = useCallback(() => {
+    setSelectedIds((prev) => {
+      const next = new Set<string>();
+      for (const p of filteredPhotos) {
+        if (!prev.has(p.id)) next.add(p.id);
+      }
+      return next;
+    });
+  }, [filteredPhotos]);
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(filteredPhotos.map((p) => p.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [filteredPhotos]);
 
   const handleFilmstripSelect = useCallback(
     (e: React.MouseEvent, p: PhotoItem, idx: number) => {
@@ -1416,6 +1574,175 @@ export default function Workbench({
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setSelectedIds(new Set(filteredPhotos.map((p) => p.id)));
+        setSyncNotice(`已全选 ${filteredPhotos.length} 张照片`);
+        setTimeout(() => setSyncNotice(null), 1800);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        setSelectedIds(new Set());
+        setSyncNotice("已取消选择");
+        setTimeout(() => setSyncNotice(null), 1600);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && activePhoto) {
+        e.preventDefault();
+        const clip: Partial<PhotoEditParams> = {
+          temperature: activeEdit.temperature,
+          tint: activeEdit.tint,
+          exposure: activeEdit.exposure,
+          highlights: activeEdit.highlights,
+          shadows: activeEdit.shadows,
+          contrast: activeEdit.contrast,
+          vibrance: activeEdit.vibrance,
+          invert: activeEdit.invert,
+          negEnabled: activeEdit.negEnabled,
+          negMode: activeEdit.negMode,
+          negBaseRgb: [...activeEdit.negBaseRgb] as [number, number, number],
+          negDLow: [...activeEdit.negDLow] as [number, number, number],
+          negDHigh: [...activeEdit.negDHigh] as [number, number, number],
+          negGamma: activeEdit.negGamma,
+          negBlack: activeEdit.negBlack,
+          negRoll: activeEdit.negRoll,
+          curveRgb: activeEdit.curveRgb.map((pt) => ({ ...pt })),
+          curveR: activeEdit.curveR.map((pt) => ({ ...pt })),
+          curveG: activeEdit.curveG.map((pt) => ({ ...pt })),
+          curveB: activeEdit.curveB.map((pt) => ({ ...pt })),
+        };
+        copiedColorRef.current = clip;
+        try {
+          sessionStorage.setItem("flimini.copiedColor", JSON.stringify(clip));
+        } catch {}
+        setSyncNotice("已复制当前调色参数（支持跨项目 Ctrl+V 粘贴）");
+        setTimeout(() => setSyncNotice(null), 2200);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && activePhoto) {
+        let clip = copiedColorRef.current;
+        if (!clip) {
+          try {
+            const raw = sessionStorage.getItem("flimini.copiedColor");
+            if (raw) clip = JSON.parse(raw) as Partial<PhotoEditParams>;
+          } catch {}
+        }
+        if (!clip) {
+          setSyncNotice("尚未复制调色参数（先按 Ctrl+C）");
+          setTimeout(() => setSyncNotice(null), 2000);
+          return;
+        }
+        e.preventDefault();
+        setDraftEdit(null);
+        const targets = getBatchTargets(activePhoto);
+        const updates: Array<{
+          id: string;
+          prevRotation: number;
+          prevEditJson: string;
+          editJson: string;
+          thumbPath: string | null;
+        }> = [];
+        void (async () => {
+          for (const target of targets) {
+            const base = parsePhotoEdit(target.editJson);
+            const merged: PhotoEditParams = { ...base, ...clip };
+            const nextJson = JSON.stringify(merged);
+            try {
+              const nextThumbPath = await invoke<string | null>("update_photo_edit", {
+                photoId: target.id,
+                rotation: target.rotation,
+                editJson: nextJson,
+              });
+              updates.push({
+                id: target.id,
+                prevRotation: target.rotation,
+                prevEditJson: target.editJson,
+                editJson: nextJson,
+                thumbPath: nextThumbPath ?? target.thumbPath,
+              });
+            } catch {
+              // skip failed item
+            }
+          }
+          if (updates.length > 0) {
+            const map = new Map(updates.map((u) => [u.id, u]));
+            setEditUndoMap((prev) => {
+              const next = { ...prev };
+              for (const u of updates) {
+                const stack = next[u.id] ?? [];
+                next[u.id] = [
+                  ...stack.slice(-49),
+                  {
+                    prevRotation: u.prevRotation,
+                    prevEditJson: u.prevEditJson,
+                    nextRotation: u.prevRotation,
+                    nextEditJson: u.editJson,
+                  },
+                ];
+              }
+              return next;
+            });
+            setEditRedoMap((prev) => {
+              const next = { ...prev };
+              for (const u of updates) {
+                if (next[u.id]?.length) next[u.id] = [];
+              }
+              return next;
+            });
+            setPhotos((prev) =>
+              prev.map((p) => {
+                const u = map.get(p.id);
+                return u ? { ...p, editJson: u.editJson, thumbPath: u.thumbPath } : p;
+              })
+            );
+            onRollUpdated();
+            setSyncNotice(`已粘贴调色参数至 ${updates.length} 张照片（可 Ctrl+Z 撤回）`);
+            setTimeout(() => setSyncNotice(null), 2200);
+          }
+        })();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x" && activePhoto) {
+        e.preventDefault();
+        const targets = getBatchTargets(activePhoto);
+        applyBatchPhotoPatch(
+          targets,
+          () => ({ pickStatus: "rejected" }),
+          `已将 ${targets.length} 张照片标记为未选（原片未删除）`
+        );
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !gridMode && !compareMode) {
+        if (e.key === "0") {
+          e.preventDefault();
+          resetStageView();
+          return;
+        }
+        if (e.key === "=" || e.key === "+") {
+          e.preventDefault();
+          setStageZoom((prev) => Math.min(8, Math.round(prev * 1.2 * 100) / 100));
+          return;
+        }
+        if (e.key === "-") {
+          e.preventDefault();
+          setStageZoom((prev) => {
+            const next = Math.max(0.5, Math.round((prev / 1.2) * 100) / 100);
+            if (next <= 1.02) {
+              setStagePan({ x: 0, y: 0 });
+              return next >= 0.96 ? 1 : next;
+            }
+            return next;
+          });
+          return;
+        }
+      }
+
       if (e.key === "?" || (e.shiftKey && e.key === "/")) {
         e.preventDefault();
         setShowShortcuts((v) => !v);
@@ -1426,6 +1753,7 @@ export default function Workbench({
         if (showShortcuts) setShowShortcuts(false);
         else if (immersive) setImmersive(false);
         else if (lightsOut) setLightsOut(false);
+        else if (gridMode && selectedIds.size > 0) setSelectedIds(new Set());
         else if (gridMode) setGridMode(false);
         else if (splitCompare !== "off") setSplitCompare("off");
         else if (compareMode) setCompareMode(false);
@@ -1442,7 +1770,9 @@ export default function Workbench({
 
       if (e.code === "Space") {
         e.preventDefault();
-        if (!e.repeat) setSpaceHeld(true);
+        if (!e.repeat) {
+          setSpaceHeld(true);
+        }
         return;
       }
 
@@ -1600,18 +1930,44 @@ export default function Workbench({
       }
     };
 
+    const onPointerMovePan = (e: PointerEvent) => {
+      const drag = panDragRef.current;
+      if (!drag) return;
+      setStagePan({
+        x: drag.origX + (e.clientX - drag.startX),
+        y: drag.origY + (e.clientY - drag.startY),
+      });
+    };
+
     const onPointerUp = () => {
       setMouseLoupeHeld(false);
       setCompareLoupe((prev) => (prev.active ? { ...prev, active: false } : prev));
+      if (panDragRef.current) {
+        panDragRef.current = null;
+        setIsPanning(false);
+      }
+    };
+
+    const onWindowBlur = () => {
+      setSpaceHeld(false);
+      setMouseLoupeHeld(false);
+      if (panDragRef.current) {
+        panDragRef.current = null;
+        setIsPanning(false);
+      }
     };
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("pointermove", onPointerMovePan);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("blur", onWindowBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("pointermove", onPointerMovePan);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("blur", onWindowBlur);
     };
   }, [
     activePhoto,
@@ -1643,6 +1999,9 @@ export default function Workbench({
     slideshowOpen,
     externalModalOpen,
     negSampling,
+    activeEdit,
+    selectedIds,
+    onRollUpdated,
   ]);
 
   const comparePhotos = useMemo(() => {
@@ -1759,6 +2118,18 @@ export default function Workbench({
         });
       return;
     }
+    if (e.button === 0 && spaceHeld && !gridMode && !compareMode && splitCompare === "off") {
+      e.preventDefault();
+      e.stopPropagation();
+      panDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: stagePan.x,
+        origY: stagePan.y,
+      };
+      setIsPanning(true);
+      return;
+    }
     if (e.button !== 0 || (editOpen && editTab === "geometry") || splitCompare !== "off") return;
     e.preventDefault();
     updateLoupeFromClient(e.clientX, e.clientY);
@@ -1770,6 +2141,7 @@ export default function Workbench({
   };
 
   const handleLoupeWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey) return;
     if (!loupeActive && !compareLoupe.active) return;
     e.preventDefault();
     const steps = [2.5, 4, 6, 8];
@@ -2362,7 +2734,31 @@ export default function Workbench({
 
       <div className="flex flex-1 overflow-hidden">
       {leftBarOpen && !immersive && (
-        <aside className="flex w-[204px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+        <aside
+          style={{ width: leftPanelWidth }}
+          className="relative flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]"
+        >
+          <div
+            onPointerDown={startPanelResize(
+              "x",
+              leftPanelWidth,
+              168,
+              340,
+              false,
+              setLeftPanelWidth,
+              "flimini.wbLeftWidth"
+            )}
+            onDoubleClick={() => {
+              setLeftPanelWidth(204);
+              try {
+                localStorage.setItem("flimini.wbLeftWidth", "204");
+              } catch {}
+            }}
+            title="拖动调整侧栏宽度（双击恢复默认）"
+            className="group absolute top-0 -right-[2px] bottom-0 z-20 w-[5px] cursor-col-resize"
+          >
+            <div className="mx-auto h-full w-[2px] transition-colors group-hover:bg-[#0A84FF]/70" />
+          </div>
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
             <span>本地文件夹与项目</span>
             <button
@@ -2464,34 +2860,68 @@ export default function Workbench({
                 )}
                 <span>所有项目</span>
                 <span className="ml-1 font-mono text-[11px] font-normal text-[var(--text-muted)]">
-                  ({rolls.length})
+                  ({rolls.filter((r) => r.status !== "temp").length})
                 </span>
               </button>
               {treeOpen.projects && (
                 <div className="mt-0.5 ml-2.5 space-y-0.5 border-l border-[var(--border-subtle)] pl-2">
-                  {rolls.map((r) => {
-                    const isCur = !collection && !isTemp && r.id === roll.id;
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => onSwitchRoll?.(r.id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11.5px] transition ${
-                          isCur
-                            ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
-                            : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <Film className="h-3 w-3 shrink-0 opacity-65" />
-                          <span className="truncate">{r.title}</span>
-                        </span>
-                        <span className="shrink-0 tabular-nums text-[11px] opacity-60">
-                          {r.totalPhotos}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  {rolls
+                    .filter((r) => r.status !== "temp")
+                    .map((r) => {
+                      const isCur = !collection && !isTemp && r.id === roll.id;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => onSwitchRoll?.(r.id)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11.5px] transition ${
+                            isCur
+                              ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <Film className="h-3 w-3 shrink-0 opacity-65" />
+                            <span className="truncate">{r.title}</span>
+                          </span>
+                          <span className="shrink-0 tabular-nums text-[11px] opacity-60">
+                            {r.totalPhotos}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  {rolls.some((r) => r.status === "temp") && (
+                    <>
+                      <div className="px-2 pt-2 pb-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
+                        临时图片
+                      </div>
+                      {rolls
+                        .filter((r) => r.status === "temp")
+                        .map((r) => {
+                          const isCur = !collection && isTemp && r.id === roll.id;
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => onSwitchRoll?.(r.id)}
+                              className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11.5px] transition ${
+                                isCur
+                                  ? "bg-[var(--active-bg)] font-medium text-[var(--text-primary)]"
+                                  : "text-[var(--text-secondary)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <ImageIcon className="h-3 w-3 shrink-0 text-[#0A84FF]/80" />
+                                <span className="truncate">{r.title}</span>
+                              </span>
+                              <span className="shrink-0 tabular-nums text-[11px] opacity-60">
+                                {r.totalPhotos}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -2575,7 +3005,21 @@ export default function Workbench({
       )}
       <main
         ref={stageRef}
+        onPointerDown={(e) => {
+          if (e.button === 0 && spaceHeld && !gridMode && !compareMode && splitCompare === "off") {
+            e.preventDefault();
+            panDragRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              origX: stagePan.x,
+              origY: stagePan.y,
+            };
+            setIsPanning(true);
+          }
+        }}
         onWheel={(e) => {
+          if (e.ctrlKey || e.metaKey) return;
+          if (stageZoom > 1.01) return;
           if (loupeActive || compareLoupe.active || gridMode || compareMode) return;
           if (filteredPhotos.length <= 1) return;
           const now = performance.now();
@@ -2597,7 +3041,11 @@ export default function Workbench({
           }
         }}
         style={
-          negSampling
+          isPanning
+            ? { cursor: "grabbing" }
+            : spaceHeld && !gridMode && !compareMode
+            ? { cursor: "grab" }
+            : negSampling
             ? { cursor: EYEDROPPER_CURSOR }
             : loupeActive
             ? { cursor: BLACK_ARROW_CURSOR }
@@ -2802,6 +3250,9 @@ export default function Workbench({
             onToggleCheck={handleFilmstripToggleCheck}
             onQuickPick={(p, status) => applyPhotoPatch(p, { pickStatus: status })}
             onExportSheet={() => setShowContactExport(true)}
+            onSelectAll={handleSelectAll}
+            onClearSelection={handleClearSelection}
+            onInvertSelection={handleInvertSelection}
           />
         ) : compareMode && comparePhotos.length >= 2 ? (
           <div
@@ -3135,8 +3586,17 @@ export default function Workbench({
                       style={{
                         width: imgBox.w || undefined,
                         height: imgBox.h || undefined,
+                        transform:
+                          stageZoom !== 1 || stagePan.x !== 0 || stagePan.y !== 0
+                            ? `translate3d(${stagePan.x}px, ${stagePan.y}px, 0) scale(${stageZoom})`
+                            : undefined,
+                        transformOrigin: "center center",
                         clipPath: showBefore || splitCompare === "curtain" ? undefined : clipInset,
-                        cursor: negSampling
+                        cursor: isPanning
+                          ? "grabbing"
+                          : spaceHeld
+                          ? "grab"
+                          : negSampling
                           ? EYEDROPPER_CURSOR
                           : splitCompare === "curtain"
                           ? "ew-resize"
@@ -3274,12 +3734,17 @@ export default function Workbench({
               const radius = totalSize / 2;
               const half = boxSize / 2;
               const isQuarterTurn = activePhoto.rotation % 180 !== 0;
-              const unrotW = isQuarterTurn ? loupePos.imgH : loupePos.imgW;
-              const unrotH = isQuarterTurn ? loupePos.imgW : loupePos.imgH;
-              const dx = loupePos.relX - loupePos.imgW / 2;
-              const dy = loupePos.relY - loupePos.imgH / 2;
-              const shiftX = -dx * loupeZoom;
-              const shiftY = -dy * loupeZoom;
+              const baseW = imgBox.w || loupePos.imgW;
+              const baseH = imgBox.h || loupePos.imgH;
+              const effectiveZoom = Math.max(loupeZoom, stageZoom * 1.5);
+              const unrotW = isQuarterTurn ? baseH : baseW;
+              const unrotH = isQuarterTurn ? baseW : baseH;
+              const nx = loupePos.relX / Math.max(1, loupePos.imgW);
+              const ny = loupePos.relY / Math.max(1, loupePos.imgH);
+              const dx = (nx - 0.5) * baseW;
+              const dy = (ny - 0.5) * baseH;
+              const shiftX = -dx * effectiveZoom;
+              const shiftY = -dy * effectiveZoom;
 
               const gap = isCircle ? 4 : 8;
               const margin = 12;
@@ -3405,8 +3870,8 @@ export default function Workbench({
                           alt=""
                           draggable={false}
                           style={{
-                            width: unrotW * loupeZoom,
-                            height: unrotH * loupeZoom,
+                            width: unrotW * effectiveZoom,
+                            height: unrotH * effectiveZoom,
                             maxWidth: "none",
                             maxHeight: "none",
                             transform: `translate(-50%, -50%) rotate(${activePhoto.rotation}deg) scale(${showBefore || negSampling ? 1 : activeEdit.flipH ? -1 : 1}, ${showBefore || negSampling ? 1 : activeEdit.flipV ? -1 : 1})`,
@@ -3465,12 +3930,50 @@ export default function Workbench({
               );
             })()}
 
+            {(stageZoom !== 1 || stagePan.x !== 0 || stagePan.y !== 0) &&
+              splitCompare === "off" &&
+              !(editOpen && editTab === "geometry") && (
+                <button
+                  type="button"
+                  onClick={resetStageView}
+                  title="点击复位为适应窗口 (Ctrl+0)"
+                  className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/90 px-2.5 py-1 font-mono text-[11px] tabular-nums text-[var(--text-primary)] shadow-lg backdrop-blur-md transition hover:bg-[var(--active-bg)]"
+                >
+                  <span>{Math.round(stageZoom * 100)}%</span>
+                  <span className="text-[var(--text-muted)]">·</span>
+                  <span className="font-sans text-[#0A84FF]">复位</span>
+                </button>
+              )}
+
           </div>
         ) : null}
       </main>
 
       {!immersive && editOpen && activePhoto && (
-        <EditPanel
+        <div className="relative flex shrink-0">
+          <div
+            onPointerDown={startPanelResize(
+              "x",
+              editPanelWidth,
+              264,
+              440,
+              true,
+              setEditPanelWidth,
+              "flimini.editPanelWidth"
+            )}
+            onDoubleClick={() => {
+              setEditPanelWidth(288);
+              try {
+                localStorage.setItem("flimini.editPanelWidth", "288");
+              } catch {}
+            }}
+            title="拖动调整编辑栏宽度（双击恢复默认）"
+            className="group absolute top-0 bottom-0 -left-[2px] z-20 w-[5px] cursor-col-resize"
+          >
+            <div className="mx-auto h-full w-[2px] transition-colors group-hover:bg-[#0A84FF]/70" />
+          </div>
+          <EditPanel
+            width={editPanelWidth}
           activePhoto={activePhoto}
           activeEdit={activeEdit}
           editTab={editTab}
@@ -3503,6 +4006,7 @@ export default function Workbench({
           onApplyAspectPreset={applyAspectPreset}
           onToggleCropOrientation={toggleCropOrientation}
         />
+        </div>
       )}
       </div>
 
@@ -3808,10 +4312,31 @@ export default function Workbench({
 
       {!immersive && !gridMode && bottomPanelOpen && (
         <div
-          className={`transition-opacity duration-300 ${
+          className={`relative transition-opacity duration-300 ${
             lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
           }`}
         >
+          <div
+            onPointerDown={startPanelResize(
+              "y",
+              filmstripHeight,
+              84,
+              220,
+              true,
+              setFilmstripHeight,
+              "flimini.filmstripHeight"
+            )}
+            onDoubleClick={() => {
+              setFilmstripHeight(112);
+              try {
+                localStorage.setItem("flimini.filmstripHeight", "112");
+              } catch {}
+            }}
+            title="上下拖动调整胶片带高度（双击恢复默认）"
+            className="group absolute -top-[3px] right-0 left-0 z-20 h-[6px] cursor-row-resize"
+          >
+            <div className="my-[2px] h-[2px] w-full transition-colors group-hover:bg-[#0A84FF]/70" />
+          </div>
           <Filmstrip
             photos={filteredPhotos}
             activeId={activePhoto?.id ?? null}
@@ -3819,6 +4344,7 @@ export default function Workbench({
             selectedIds={selectedIds}
             compareMode={compareMode}
             compareIds={compareIds}
+            height={filmstripHeight}
             onSelect={handleFilmstripSelect}
             onToggleCheck={handleFilmstripToggleCheck}
           />

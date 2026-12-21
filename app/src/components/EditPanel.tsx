@@ -49,6 +49,7 @@ export interface AutoEnhanceSession {
 }
 
 export interface EditPanelProps {
+  width?: number;
   activePhoto: PhotoItem;
   activeEdit: PhotoEditParams;
   editTab: "color" | "geometry";
@@ -123,6 +124,7 @@ function EditPanel({
   imgBox,
   onApplyAspectPreset,
   onToggleCropOrientation,
+  width = 288,
 }: EditPanelProps) {
   const [editSections, setEditSections] = useState<{
     basic: boolean;
@@ -140,7 +142,10 @@ function EditPanel({
     setEditSections((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
-    <aside className="flex w-[288px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+    <aside
+      style={{ width }}
+      className="flex shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-chrome)]"
+    >
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2.5">
         <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11.5px]">
           <button

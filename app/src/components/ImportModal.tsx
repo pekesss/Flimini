@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowRightLeft, Copy, FolderOpen, Link2, PlusCircle, ShieldCheck, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronRight, Copy, FolderOpen, Link2, PlusCircle, ShieldCheck, X } from "lucide-react";
 import ComboInput from "./ComboInput";
 import { loadAppSettings } from "../settings";
 import {
@@ -56,13 +56,49 @@ export default function ImportModal({
     initialBindRollId || pendingRolls[0]?.id || ""
   );
   const [title, setTitle] = useState(single?.folderName ?? "");
-  const [filmStock, setFilmStock] = useState(history.filmStocks[0] ?? "");
-  const [camera, setCamera] = useState(history.cameras[0] ?? "");
-  const [lens, setLens] = useState(history.lenses[0] ?? "");
-  const [labName, setLabName] = useState(history.labs[0] ?? "");
+  const [filmStock, setFilmStock] = useState(isBatch ? "" : (history.filmStocks[0] ?? ""));
+  const [camera, setCamera] = useState(isBatch ? "" : (history.cameras[0] ?? ""));
+  const [lens, setLens] = useState(isBatch ? "" : (history.lenses[0] ?? ""));
+  const [labName, setLabName] = useState(isBatch ? "" : (history.labs[0] ?? ""));
   const [sceneNotes, setSceneNotes] = useState("");
+  const [showBatchFill, setShowBatchFill] = useState(false);
+  const [batchRows, setBatchRows] = useState(() =>
+    folders.map((f) => ({
+      folderPath: f.folderPath,
+      folderName: f.folderName,
+      photoCount: f.photoCount,
+      formats: f.formats,
+      totalBytes: f.totalBytes,
+      title: f.folderName,
+      filmStock: "",
+      camera: "",
+      lens: "",
+      labName: "",
+    }))
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const updateBatchRow = (
+    idx: number,
+    patch: Partial<(typeof batchRows)[number]>
+  ) => {
+    setBatchRows((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, ...patch } : row))
+    );
+  };
+
+  const applyUniformToBatchRows = () => {
+    setBatchRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        filmStock: filmStock.trim() || row.filmStock,
+        camera: camera.trim() || row.camera,
+        lens: lens.trim() || row.lens,
+        labName: labName.trim() || row.labName,
+      }))
+    );
+  };
 
   const { options: lensOptions, matchedCamera } = useMemo(
     () => buildLensComboOptions(camera),
@@ -92,12 +128,20 @@ export default function ImportModal({
     try {
       if (isBatch) {
         await onImportBatch({
-          folderPaths: folders.map((f) => f.folderPath),
+          folderPaths: batchRows.map((r) => r.folderPath),
           transferMode,
-          filmStock: filmStock.trim() || null,
-          camera: camera.trim() || null,
-          lens: lens.trim() || null,
-          labName: labName.trim() || null,
+          filmStock: null,
+          camera: null,
+          lens: null,
+          labName: null,
+          items: batchRows.map((r) => ({
+            folderPath: r.folderPath,
+            title: r.title.trim() || r.folderName,
+            filmStock: r.filmStock.trim() || null,
+            camera: r.camera.trim() || null,
+            lens: r.lens.trim() || null,
+            labName: r.labName.trim() || null,
+          })),
         });
       } else {
         await onImportSingle({
@@ -122,7 +166,11 @@ export default function ImportModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-xl overflow-visible rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] max-h-[calc(100vh-32px)] overflow-y-auto shadow-2xl">
+      <div
+        className={`w-full ${
+          isBatch ? "max-w-3xl" : "max-w-xl"
+        } overflow-visible rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] max-h-[calc(100vh-32px)] overflow-y-auto shadow-2xl`}
+      >
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <FolderOpen className="h-4 w-4 text-[#0A84FF]" />
@@ -151,7 +199,120 @@ export default function ImportModal({
                   </div>
                 ))}
               </div>
-            ) : (
+            ) : isBatch ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11.5px] text-[var(--text-muted)]">
+                  <span>逐卷设置项目信息（默认留空，不自动带入历史值）</span>
+                  <span className="tabular-nums">共 {batchRows.length} 个项目</span>
+                </div>
+                <div className="max-h-56 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+                  {batchRows.map((row, idx) => (
+                    <div key={row.folderPath} className="space-y-1.5 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                        <span className="truncate font-mono">{row.folderName}</span>
+                        <span className="shrink-0 tabular-nums">
+                          {row.photoCount} 张 · {formatBytes(row.totalBytes)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        <input
+                          type="text"
+                          value={row.title}
+                          onChange={(e) => updateBatchRow(idx, { title: e.target.value })}
+                          placeholder="项目名称"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                        <input
+                          type="text"
+                          value={row.filmStock}
+                          onChange={(e) => updateBatchRow(idx, { filmStock: e.target.value })}
+                          placeholder="胶卷（选填）"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                        <input
+                          type="text"
+                          value={row.camera}
+                          onChange={(e) => updateBatchRow(idx, { camera: e.target.value })}
+                          placeholder="机身（选填）"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                        <input
+                          type="text"
+                          value={row.labName}
+                          onChange={(e) => updateBatchRow(idx, { labName: e.target.value })}
+                          placeholder="冲扫店（选填）"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+                <button
+                  type="button"
+                  onClick={() => setShowBatchFill((v) => !v)}
+                  className="flex w-full items-center justify-between px-3 py-2 text-[12px] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                >
+                  <span className="flex items-center gap-1.5 font-medium">
+                    {showBatchFill ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    )}
+                    批量统一填充（同一机身 / 冲扫店时展开）
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {showBatchFill ? "收起" : "可选"}
+                  </span>
+                </button>
+                {showBatchFill && (
+                  <div className="space-y-3 border-t border-[var(--border-subtle)] px-3 py-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <ComboInput
+                        value={filmStock}
+                        onChange={setFilmStock}
+                        historyOptions={history.filmStocks}
+                        richOptions={FILM_COMBO_OPTIONS}
+                        placeholder="统一胶卷型号（留空不覆盖）"
+                      />
+                      <ComboInput
+                        value={labName}
+                        onChange={setLabName}
+                        historyOptions={history.labs}
+                        placeholder="统一冲扫店铺（留空不覆盖）"
+                      />
+                      <ComboInput
+                        value={camera}
+                        onChange={handleCameraChange}
+                        historyOptions={history.cameras}
+                        richOptions={CAMERA_COMBO_OPTIONS}
+                        placeholder="统一相机机身（留空不覆盖）"
+                      />
+                      <ComboInput
+                        value={lens}
+                        onChange={setLens}
+                        historyOptions={history.lenses}
+                        richOptions={lensOptions}
+                        placeholder="统一镜头（留空不覆盖）"
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={applyUniformToBatchRows}
+                        className="h-7 rounded-lg border border-[#0A84FF]/40 bg-[#0A84FF]/14 px-3 text-[11.5px] font-medium text-[#0A84FF] transition hover:bg-[#0A84FF]/22"
+                      >
+                        应用到全部 {batchRows.length} 个项目
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
               <>
                 <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                   {single.folderName}
@@ -292,6 +453,119 @@ export default function ImportModal({
                   </button>
                 );
               })}
+            </div>
+          ) : isBatch ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-[11.5px] text-[var(--text-muted)]">
+                  <span>逐卷设置项目信息（默认留空，不自动带入历史值）</span>
+                  <span className="tabular-nums">共 {batchRows.length} 个项目</span>
+                </div>
+                <div className="max-h-56 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+                  {batchRows.map((row, idx) => (
+                    <div key={row.folderPath} className="space-y-1.5 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                        <span className="truncate font-mono">{row.folderName}</span>
+                        <span className="shrink-0 tabular-nums">
+                          {row.photoCount} 张 · {formatBytes(row.totalBytes)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        <input
+                          type="text"
+                          value={row.title}
+                          onChange={(e) => updateBatchRow(idx, { title: e.target.value })}
+                          placeholder="项目名称"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                        <input
+                          type="text"
+                          value={row.filmStock}
+                          onChange={(e) => updateBatchRow(idx, { filmStock: e.target.value })}
+                          placeholder="胶卷（选填）"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                        <input
+                          type="text"
+                          value={row.camera}
+                          onChange={(e) => updateBatchRow(idx, { camera: e.target.value })}
+                          placeholder="机身（选填）"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                        <input
+                          type="text"
+                          value={row.labName}
+                          onChange={(e) => updateBatchRow(idx, { labName: e.target.value })}
+                          placeholder="冲扫店（选填）"
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--text-primary)] outline-none focus:border-[#0A84FF]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+                <button
+                  type="button"
+                  onClick={() => setShowBatchFill((v) => !v)}
+                  className="flex w-full items-center justify-between px-3 py-2 text-[12px] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                >
+                  <span className="flex items-center gap-1.5 font-medium">
+                    {showBatchFill ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    )}
+                    批量统一填充（同一机身 / 冲扫店时展开）
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {showBatchFill ? "收起" : "可选"}
+                  </span>
+                </button>
+                {showBatchFill && (
+                  <div className="space-y-3 border-t border-[var(--border-subtle)] px-3 py-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <ComboInput
+                        value={filmStock}
+                        onChange={setFilmStock}
+                        historyOptions={history.filmStocks}
+                        richOptions={FILM_COMBO_OPTIONS}
+                        placeholder="统一胶卷型号（留空不覆盖）"
+                      />
+                      <ComboInput
+                        value={labName}
+                        onChange={setLabName}
+                        historyOptions={history.labs}
+                        placeholder="统一冲扫店铺（留空不覆盖）"
+                      />
+                      <ComboInput
+                        value={camera}
+                        onChange={handleCameraChange}
+                        historyOptions={history.cameras}
+                        richOptions={CAMERA_COMBO_OPTIONS}
+                        placeholder="统一相机机身（留空不覆盖）"
+                      />
+                      <ComboInput
+                        value={lens}
+                        onChange={setLens}
+                        historyOptions={history.lenses}
+                        richOptions={lensOptions}
+                        placeholder="统一镜头（留空不覆盖）"
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={applyUniformToBatchRows}
+                        className="h-7 rounded-lg border border-[#0A84FF]/40 bg-[#0A84FF]/14 px-3 text-[11.5px] font-medium text-[#0A84FF] transition hover:bg-[#0A84FF]/22"
+                      >
+                        应用到全部 {batchRows.length} 个项目
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-3">

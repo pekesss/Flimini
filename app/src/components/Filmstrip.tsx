@@ -3,14 +3,15 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { Check } from "lucide-react";
 import { isPhotoEdited, parsePhotoEdit, PhotoItem } from "../types";
 
-const ITEM_WIDTH = 114;
 const ITEM_GAP = 8;
-const ITEM_STRIDE = ITEM_WIDTH + ITEM_GAP;
 const OVERSCAN = 5;
 
 interface ThumbCardProps {
   photo: PhotoItem;
   index: number;
+  cardWidth: number;
+  cardHeight: number;
+  itemStride: number;
   isActive: boolean;
   isSelected: boolean;
   inCompare: boolean;
@@ -21,6 +22,9 @@ interface ThumbCardProps {
 const ThumbCard = React.memo(function ThumbCard({
   photo,
   index,
+  cardWidth,
+  cardHeight,
+  itemStride,
   isActive,
   isSelected,
   inCompare,
@@ -41,10 +45,11 @@ const ThumbCard = React.memo(function ThumbCard({
         position: "absolute",
         top: 0,
         left: 0,
-        width: ITEM_WIDTH,
-        transform: `translate3d(${index * ITEM_STRIDE}px, 0, 0)`,
+        width: cardWidth,
+        height: cardHeight,
+        transform: `translate3d(${index * itemStride}px, 0, 0)`,
       }}
-      className={`group flex h-[92px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border bg-[#121216] p-1 transition-colors duration-150 ${
+      className={`group flex cursor-pointer items-center justify-center overflow-hidden rounded-lg border bg-[#121216] p-1 transition-colors duration-150 ${
         isSelected
           ? "border-[#0A84FF] shadow-[0_0_12px_rgba(10,132,255,0.28)]"
           : isActive
@@ -66,8 +71,8 @@ const ThumbCard = React.memo(function ThumbCard({
                     position: "absolute",
                     left: "50%",
                     top: "50%",
-                    width: 82,
-                    height: 104,
+                    width: Math.max(40, cardHeight - 10),
+                    height: Math.max(40, cardWidth - 10),
                     maxWidth: "none",
                     maxHeight: "none",
                     transform: `translate(-50%, -50%) rotate(${photo.rotation}deg)`,
@@ -132,6 +137,7 @@ interface FilmstripProps {
   selectedIds: Set<string>;
   compareMode: boolean;
   compareIds: string[];
+  height?: number;
   onSelect: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
   onToggleCheck: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
 }
@@ -143,12 +149,17 @@ function Filmstrip({
   selectedIds,
   compareMode,
   compareIds,
+  height = 112,
   onSelect,
   onToggleCheck,
 }: FilmstripProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(1200);
+
+  const cardHeight = Math.max(60, Math.round(height - 20));
+  const cardWidth = Math.round(cardHeight * 1.24);
+  const itemStride = cardWidth + ITEM_GAP;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -165,8 +176,8 @@ function Filmstrip({
   useEffect(() => {
     const el = containerRef.current;
     if (!el || activeIndex < 0) return;
-    const itemLeft = activeIndex * ITEM_STRIDE;
-    const itemRight = itemLeft + ITEM_WIDTH;
+    const itemLeft = activeIndex * itemStride;
+    const itemRight = itemLeft + cardWidth;
     const viewLeft = el.scrollLeft;
     const viewRight = viewLeft + el.clientWidth;
     if (itemLeft < viewLeft + 16) {
@@ -174,13 +185,13 @@ function Filmstrip({
     } else if (itemRight > viewRight - 16) {
       el.scrollTo({ left: Math.max(0, itemRight - el.clientWidth + 24), behavior: "smooth" });
     }
-  }, [activeIndex]);
+  }, [activeIndex, itemStride, cardWidth]);
 
-  const totalWidth = Math.max(0, photos.length * ITEM_STRIDE - ITEM_GAP);
-  const startIdx = Math.max(0, Math.floor(scrollLeft / ITEM_STRIDE) - OVERSCAN);
+  const totalWidth = Math.max(0, photos.length * itemStride - ITEM_GAP);
+  const startIdx = Math.max(0, Math.floor(scrollLeft / itemStride) - OVERSCAN);
   const endIdx = Math.min(
     photos.length - 1,
-    Math.ceil((scrollLeft + viewportWidth) / ITEM_STRIDE) + OVERSCAN
+    Math.ceil((scrollLeft + viewportWidth) / itemStride) + OVERSCAN
   );
 
   const visibleItems: React.ReactNode[] = [];
@@ -192,6 +203,9 @@ function Filmstrip({
         key={p.id}
         photo={p}
         index={i}
+        cardWidth={cardWidth}
+        cardHeight={cardHeight}
+        itemStride={itemStride}
         isActive={p.id === activeId}
         isSelected={selectedIds.has(p.id)}
         inCompare={compareMode && compareIds.includes(p.id)}
@@ -204,15 +218,16 @@ function Filmstrip({
   return (
     <footer
       ref={containerRef}
+      style={{ height }}
       onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
       onWheel={(e) => {
         if (containerRef.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
           containerRef.current.scrollLeft += e.deltaY;
         }
       }}
-      className="h-[112px] shrink-0 overflow-x-auto overflow-y-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-filmstrip)] px-4 py-2.5"
+      className="shrink-0 overflow-x-auto overflow-y-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-filmstrip)] px-4 py-2.5"
     >
-      <div className="relative h-[92px]" style={{ width: totalWidth }}>
+      <div className="relative" style={{ width: totalWidth, height: cardHeight }}>
         {visibleItems}
       </div>
     </footer>

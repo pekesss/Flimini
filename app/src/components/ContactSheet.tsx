@@ -174,6 +174,9 @@ interface ContactSheetProps {
   onToggleCheck: (e: React.MouseEvent, photo: PhotoItem, index: number) => void;
   onQuickPick: (photo: PhotoItem, status: PhotoItem["pickStatus"]) => void;
   onExportSheet: () => void;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+  onInvertSelection: () => void;
 }
 
 export default function ContactSheet({
@@ -186,7 +189,11 @@ export default function ContactSheet({
   onToggleCheck,
   onQuickPick,
   onExportSheet,
+  onSelectAll,
+  onClearSelection,
+  onInvertSelection,
 }: ContactSheetProps) {
+  const allSelected = photos.length > 0 && selectedIds.size >= photos.length;
   const [density, setDensity] = useState<GridDensity>(() => {
     try {
       const saved = localStorage.getItem("flimini.contactDensity");
@@ -217,6 +224,40 @@ export default function ContactSheet({
           </span>
         </div>
         <div className="flex items-center gap-2">
+          {photos.length > 0 && (
+            <div className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 py-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={allSelected ? onClearSelection : onSelectAll}
+                title={allSelected ? "取消全选 (Ctrl+D)" : "全选当前照片 (Ctrl+A)"}
+                className="rounded px-2 py-0.5 text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              >
+                {allSelected ? "取消全选" : "全选"}
+              </button>
+              <button
+                type="button"
+                onClick={onInvertSelection}
+                className="rounded px-2 py-0.5 text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              >
+                反选
+              </button>
+              {selectedIds.size > 0 && (
+                <>
+                  <span className="h-3 w-px bg-[var(--border-subtle)]" />
+                  <span className="px-1.5 font-mono tabular-nums text-[#0A84FF]">
+                    已选 {selectedIds.size}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onClearSelection}
+                    className="rounded px-1.5 py-0.5 text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                  >
+                    清除
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <button
             type="button"
             disabled={photos.length === 0}

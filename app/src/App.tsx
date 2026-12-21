@@ -13,9 +13,12 @@ import {
   FolderHeart,
   FolderOpen,
   FolderPlus,
+  Grid2x2,
   Heart,
   Image as ImageIcon,
   Info,
+  LayoutGrid,
+  List,
   PanelLeft,
   Pencil,
   Plus,
@@ -52,10 +55,24 @@ import {
   RollSummary,
 } from "./types";
 
-type NavKey = "all" | "pending" | "culling" | "archived" | "favorites";
+type NavKey = "all" | "projects" | "temp" | "pending" | "culling" | "archived" | "favorites";
+type HomeViewMode = "large" | "small" | "list";
 
 export default function App() {
   const [activeNav, setActiveNav] = useState<NavKey>("all");
+  const [homeViewMode, setHomeViewMode] = useState<HomeViewMode>(() => {
+    try {
+      const v = localStorage.getItem("flimini.homeViewMode");
+      if (v === "small" || v === "list" || v === "large") return v;
+    } catch {}
+    return "large";
+  });
+  const setHomeViewModePersist = useCallback((mode: HomeViewMode) => {
+    setHomeViewMode(mode);
+    try {
+      localStorage.setItem("flimini.homeViewMode", mode);
+    } catch {}
+  }, []);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
 
@@ -68,6 +85,40 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => loadAppSettings().defaultSidebarOpen);
+  const [homeSidebarWidth, setHomeSidebarWidth] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem("flimini.homeSidebarWidth"));
+      return Number.isFinite(v) && v >= 168 && v <= 320 ? v : 204;
+    } catch {
+      return 204;
+    }
+  });
+  const startHomeSidebarResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = homeSidebarWidth;
+      document.body.style.userSelect = "none";
+      document.body.style.cursor = "col-resize";
+      let latest = startW;
+      const onMove = (ev: PointerEvent) => {
+        latest = Math.min(320, Math.max(168, Math.round(startW + ev.clientX - startX)));
+        setHomeSidebarWidth(latest);
+      };
+      const onUp = () => {
+        document.body.style.userSelect = "";
+        document.body.style.cursor = "";
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        try {
+          localStorage.setItem("flimini.homeSidebarWidth", String(latest));
+        } catch {}
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [homeSidebarWidth]
+  );
   const [activityTab, setActivityTab] = useState<"rolls" | "collections">("rolls");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [wbPaletteCommands, setWbPaletteCommands] = useState<PaletteCommand[]>([]);
@@ -79,7 +130,6 @@ export default function App() {
   const [rolls, setRolls] = useState<RollSummary[]>([]);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
   const [openRollId, setOpenRollId] = useState<string | null>(null);
-  const [openTempRoll, setOpenTempRoll] = useState<RollSummary | null>(null);
   const [openCollectionId, setOpenCollectionId] = useState<string | null>(null);
   const [creatingCol, setCreatingCol] = useState(false);
   const [newColName, setNewColName] = useState("");
@@ -167,11 +217,13 @@ export default function App() {
   }, [refreshRolls]);
 
   const counts = useMemo(() => {
+    const projects = rolls.filter((r) => r.status !== "temp").length;
+    const temp = rolls.filter((r) => r.status === "temp").length;
     const pending = rolls.filter((r) => r.status === "pending").length;
     const culling = rolls.filter((r) => r.status === "culling").length;
     const archived = rolls.filter((r) => r.status === "archived").length;
     const favorites = rolls.reduce((acc, r) => acc + r.pickedCount, 0);
-    return { all: rolls.length, pending, culling, archived, favorites };
+    return { all: rolls.length, projects, temp, pending, culling, archived, favorites };
   }, [rolls]);
 
   const pendingRolls = useMemo(() => rolls.filter((r) => r.status === "pending"), [rolls]);
@@ -179,6 +231,8 @@ export default function App() {
 
   const filteredRolls = useMemo(() => {
     return rolls.filter((roll) => {
+      if (activeNav === "projects" && roll.status === "temp") return false;
+      if (activeNav === "temp" && roll.status !== "temp") return false;
       if (activeNav === "pending" && roll.status !== "pending") return false;
       if (activeNav === "culling" && roll.status !== "culling") return false;
       if (activeNav === "archived" && roll.status !== "archived") return false;
@@ -201,6 +255,15 @@ export default function App() {
     });
   }, [rolls, activeNav, query]);
 
+  const projectRolls = useMemo(
+    () => filteredRolls.filter((r) => r.status !== "temp"),
+    [filteredRolls]
+  );
+  const tempRolls = useMemo(
+    () => filteredRolls.filter((r) => r.status === "temp"),
+    [filteredRolls]
+  );
+
   const handleCreateRoll = async (input: CreateRollInput) => {
     const newId = await invoke<string>("create_roll", { input });
     await refreshRolls();
@@ -213,7 +276,7 @@ export default function App() {
       const selected = await open({
         multiple: true,
         directory: false,
-        title: "打开 1 张或多张图片（不建项目、退出自动清理）",
+        title: "打开 1 张或多张图片（原片只读，将保留在首页「临时图片」栏）",
         filters: [
           { name: "照片文件", extensions: ["jpg", "jpeg", "png", "bmp", "tif", "tiff"] },
         ],
@@ -222,9 +285,9 @@ export default function App() {
       const paths = Array.isArray(selected) ? selected : [selected];
       if (paths.length === 0) return;
       const tempRoll = await invoke<RollSummary>("open_temp_photos", { filePaths: paths });
-      setOpenRollId(null);
+      await refreshRolls();
       setOpenCollectionId(null);
-      setOpenTempRoll(tempRoll);
+      setOpenRollId(tempRoll.id);
     } catch (err) {
       showToast(`打开照片失败：${String(err)}`);
     }
@@ -258,7 +321,6 @@ export default function App() {
     const rollId = await invoke<string>("import_folder_to_roll", { input });
     await refreshRolls();
     setOpenCollectionId(null);
-    setOpenTempRoll(null);
     setOpenRollId(rollId);
     showToast(
       input.transferMode === "move"
@@ -308,7 +370,9 @@ export default function App() {
   };
 
   const navItems: { key: NavKey; label: string; icon: typeof Film; count: number }[] = [
-    { key: "all", label: "全部项目", icon: Film, count: counts.all },
+    { key: "all", label: "全部", icon: Film, count: counts.all },
+    { key: "projects", label: "项目", icon: FolderOpen, count: counts.projects },
+    { key: "temp", label: "临时图片", icon: ImageIcon, count: counts.temp },
     { key: "pending", label: "待添加照片", icon: Clock, count: counts.pending },
     { key: "culling", label: "进行中", icon: SlidersHorizontal, count: counts.culling },
     { key: "archived", label: "已归档", icon: Archive, count: counts.archived },
@@ -319,6 +383,7 @@ export default function App() {
     () => (openRollId ? rolls.find((r) => r.id === openRollId) ?? null : null),
     [openRollId, rolls]
   );
+  const isOpenTemp = activeOpenRoll?.status === "temp";
 
   const activeOpenCollection = useMemo(
     () =>
@@ -396,8 +461,7 @@ export default function App() {
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "b" &&
         !openRollId &&
-        !openCollectionId &&
-        !openTempRoll
+        !openCollectionId
       ) {
         e.preventDefault();
         setSidebarOpen((v) => !v);
@@ -545,7 +609,7 @@ export default function App() {
             if (!active) return;
 
             if (classified.folders.length > 0) {
-              if (openRollId && !openCollectionId && !openTempRoll) {
+              if (openRollId && !openCollectionId && !isOpenTemp) {
                 const res = await invoke<{ addedCount: number; skippedCount: number }>(
                   "append_folders_to_roll",
                   { rollId: openRollId, folderPaths: classified.folders }
@@ -567,11 +631,6 @@ export default function App() {
                   showToast("所拖文件夹内未检测到 JPG / BMP / TIFF / PNG 照片");
                   return;
                 }
-                if (openTempRoll) {
-                  const tid = openTempRoll.id;
-                  setOpenTempRoll(null);
-                  invoke("delete_roll", { rollId: tid }).catch(() => {});
-                }
                 setOpenRollId(null);
                 setOpenCollectionId(null);
                 setImportState({ folders, bindRollId: null });
@@ -583,13 +642,9 @@ export default function App() {
               const tempRoll = await invoke<RollSummary>("open_temp_photos", {
                 filePaths: classified.images,
               });
-              if (openTempRoll) {
-                const tid = openTempRoll.id;
-                invoke("delete_roll", { rollId: tid }).catch(() => {});
-              }
-              setOpenRollId(null);
+              await refreshRolls();
               setOpenCollectionId(null);
-              setOpenTempRoll(tempRoll);
+              setOpenRollId(tempRoll.id);
               return;
             }
 
@@ -609,14 +664,14 @@ export default function App() {
       active = false;
       if (unlisten) unlisten();
     };
-  }, [openRollId, openCollectionId, openTempRoll, refreshRolls, showToast]);
+  }, [openRollId, openCollectionId, isOpenTemp, refreshRolls, showToast]);
 
   const dragOverlay = dragHovering ? (
     <div className="pointer-events-none fixed inset-0 z-[100] flex items-center justify-center border-2 border-dashed border-[#E8A849]/70 bg-[#0B0B0D]/80 backdrop-blur-sm">
       <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-white/[0.12] bg-[#16161B]/95 px-8 py-6 text-center shadow-2xl">
         <FolderPlus className="h-8 w-8 text-[#E8A849]" strokeWidth={1.6} />
         <div className="text-[15px] font-semibold text-white">
-          {openRollId && !openCollectionId && !openTempRoll
+          {openRollId && !openCollectionId && !isOpenTemp
             ? "松开以追加文件夹到当前项目，或临时打开图片"
             : "松开以导入文件夹或打开图片"}
         </div>
@@ -626,72 +681,6 @@ export default function App() {
       </div>
     </div>
   ) : null;
-
-  if (openTempRoll) {
-    return (
-      <>
-        <Workbench
-          roll={openTempRoll}
-          rolls={rolls}
-          collections={collections}
-          history={historyOptions}
-          appSettings={appSettings}
-          libraryRoot={libraryConfig?.libraryRoot ?? null}
-          onBack={() => {
-            const tid = openTempRoll.id;
-            setOpenTempRoll(null);
-            setWbPaletteCommands([]);
-            invoke("delete_roll", { rollId: tid }).catch(() => {});
-          }}
-          onSwitchRoll={(id) => {
-            const tid = openTempRoll.id;
-            setOpenTempRoll(null);
-            invoke("delete_roll", { rollId: tid }).catch(() => {});
-            setOpenCollectionId(null);
-            setOpenRollId(id);
-          }}
-          onSwitchCollection={(id) => {
-            const tid = openTempRoll.id;
-            setOpenTempRoll(null);
-            invoke("delete_roll", { rollId: tid }).catch(() => {});
-            setOpenRollId(null);
-            setOpenCollectionId(id);
-          }}
-          onOpenPalette={() => setPaletteOpen(true)}
-          onRegisterCommands={setWbPaletteCommands}
-          onRollUpdated={refreshRolls}
-          externalModalOpen={paletteOpen || settingsTab !== null}
-          refreshTick={rollRefreshKey}
-        />
-        {dragOverlay}
-        {toast && (
-          <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/[0.12] bg-[#242428]/95 px-4 py-2 text-[12px] text-[#F5F5F7] shadow-xl backdrop-blur-md">
-            {toast}
-          </div>
-        )}
-        {paletteOpen && (
-          <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
-        )}
-        {settingsTab && (
-          <SettingsModal
-            initialTab={settingsTab}
-            theme={theme}
-            onChangeTheme={setTheme}
-            settings={appSettings}
-            onChangeSettings={handleUpdateSettings}
-            libraryConfig={libraryConfig}
-            onLibraryRootSaved={(root) => {
-              if (libraryConfig) setLibraryConfig({ ...libraryConfig, libraryRoot: root });
-              showToast(`胶片总库已设为：${root}`);
-            }}
-            onImportDiscovered={handleImportDiscoveredInLibrary}
-            coreVersion={coreStatus?.version ?? "0.1.0"}
-            onClose={() => setSettingsTab(null)}
-          />
-        )}
-      </>
-    );
-  }
 
   if (activeOpenRoll) {
     return (
@@ -910,7 +899,23 @@ export default function App() {
         </div>
 
         {sidebarOpen && (
-          <aside className="flex w-[204px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+          <aside
+            style={{ width: homeSidebarWidth }}
+            className="relative flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]"
+          >
+            <div
+              onPointerDown={startHomeSidebarResize}
+              onDoubleClick={() => {
+                setHomeSidebarWidth(204);
+                try {
+                  localStorage.setItem("flimini.homeSidebarWidth", "204");
+                } catch {}
+              }}
+              title="拖动调整侧边栏宽度（双击恢复默认）"
+              className="group absolute top-0 -right-[2px] bottom-0 z-20 w-[5px] cursor-col-resize"
+            >
+              <div className="mx-auto h-full w-[2px] transition-colors group-hover:bg-[#0A84FF]/70" />
+            </div>
             <div
               data-tauri-drag-region
               className="flex h-11 items-center justify-between border-b border-[var(--border-subtle)] px-3.5"
@@ -1106,9 +1111,36 @@ export default function App() {
           </div>
 
           <div className="flex h-full shrink-0 items-center gap-2 whitespace-nowrap">
+            <div className="hidden items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 sm:flex">
+              {(
+                [
+                  { key: "large", label: "大图标", icon: LayoutGrid },
+                  { key: "small", label: "小图标", icon: Grid2x2 },
+                  { key: "list", label: "列表", icon: List },
+                ] as { key: HomeViewMode; label: string; icon: typeof LayoutGrid }[]
+              ).map((m) => {
+                const Icon = m.icon;
+                const active = homeViewMode === m.key;
+                return (
+                  <button
+                    key={m.key}
+                    type="button"
+                    title={`${m.label}视图`}
+                    onClick={() => setHomeViewModePersist(m.key)}
+                    className={`flex h-6 w-6 items-center justify-center rounded-md transition ${
+                      active
+                        ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  </button>
+                );
+              })}
+            </div>
             <button
               onClick={handleOpenTempPhotos}
-              title="临时打开 1 张或多张图片：看图、调色、导出，不建项目，退出后自动清理 (Ctrl+O)"
+              title="打开 1 张或多张图片：看图、调色、导出，原片只读，保留在首页「临时图片」栏 (Ctrl+O)"
               className="metal-bevel flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
               <ImageIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
@@ -1136,17 +1168,17 @@ export default function App() {
         </header>
 
         <section className="flex-1 overflow-y-auto p-6">
-          {filteredRolls.length === 0 ? (
+          {projectRolls.length === 0 && tempRolls.length === 0 ? (
             <div className="flex h-full items-center justify-center">
               <div className="flex max-w-md flex-col items-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-10 py-12 text-center">
                 <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
                   <FilmCanisterIcon className="h-7 w-7" />
                 </div>
                 <h1 className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
-                  {rolls.length === 0 ? "开始你的第一卷胶片归档" : "当前筛选下暂无项目"}
+                  {rolls.length === 0 ? "开始你的第一卷胶片归档" : "当前筛选下暂无内容"}
                 </h1>
                 <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                  寄出前可以先「新建项目」记下胶卷与器材信息；收到网盘电子档后，用「导入项目」选择照片文件夹开始选片（原片永远只读）。临时看图或调色用「打开图片」即可。
+                  寄出前可以先「新建项目」记下胶卷与器材信息；收到网盘电子档后，用「导入项目」选择照片文件夹开始选片（原片永远只读）。单张或散图用「打开图片」即可，会保留在首页「临时图片」栏。
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                   <button
@@ -1174,160 +1206,387 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredRolls.map((roll) => {
-                const accent = getBrandAccent(roll.filmStock);
-                const isPending = roll.status === "pending";
-                const pickedPct =
-                  roll.totalPhotos > 0
-                    ? Math.round((roll.pickedCount / roll.totalPhotos) * 100)
-                    : 0;
-                return (
-                  <div
-                    key={roll.id}
-                    onClick={() => {
-                      setOpenRollId(roll.id);
-                    }}
-                    className="metal-bevel group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition duration-200 hover:border-[var(--border-strong)]"
-                  >
-                    <div
-                      className="h-[2px] w-full opacity-90"
-                      style={{ backgroundColor: accent.color }}
-                    />
+            <div className="space-y-8">
+              {[
+                { key: "projects", title: "项目", sub: "按文件夹/胶卷归档的项目", items: projectRolls, isTemp: false },
+                { key: "temp", title: "临时图片", sub: "通过「打开图片」或拖入散图打开（原片只读）", items: tempRolls, isTemp: true },
+              ]
+                .filter((sec) => sec.items.length > 0)
+                .map((sec) => (
+                  <div key={sec.key} className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+                      <div className="flex items-center gap-2">
+                        {sec.isTemp ? (
+                          <ImageIcon className="h-3.5 w-3.5 text-[#0A84FF]" strokeWidth={1.7} />
+                        ) : (
+                          <Film className="h-3.5 w-3.5 text-[var(--text-secondary)]" strokeWidth={1.7} />
+                        )}
+                        <h2 className="text-[13px] font-semibold tracking-tight text-[var(--text-primary)]">
+                          {sec.title}
+                        </h2>
+                        <span className="rounded-full bg-[var(--hover-bg)] px-2 py-0.5 font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
+                          {sec.items.length}
+                        </span>
+                        <span className="hidden text-[11.5px] text-[var(--text-muted)] md:inline">
+                          {sec.sub}
+                        </span>
+                      </div>
+                    </div>
 
-                    {!isPending && (
-                      <div className="relative h-28 w-full overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-                        {roll.coverThumbs.length > 0 ? (
-                          <div className="grid h-full w-full grid-cols-3 gap-[2px] bg-[var(--bg-canvas)]">
-                            {[0, 1, 2].map((idx) => {
-                              const thumb = roll.coverThumbs[idx];
-                              return thumb ? (
-                                <div key={thumb} className="overflow-hidden bg-[var(--bg-elevated)]">
+                    {homeViewMode === "list" ? (
+                      <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                        <div className="divide-y divide-[var(--border-subtle)]">
+                          {sec.items.map((roll) => {
+                            const accent = getBrandAccent(roll.filmStock);
+                            const isPending = roll.status === "pending";
+                            const isTemp = roll.status === "temp";
+                            const thumb = roll.coverThumbs[0];
+                            return (
+                              <div
+                                key={roll.id}
+                                onClick={() => setOpenRollId(roll.id)}
+                                className="group flex cursor-pointer items-center gap-3 px-3 py-2 transition hover:bg-[var(--hover-bg)]"
+                              >
+                                <div className="relative h-9 w-12 shrink-0 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                                  {thumb ? (
+                                    <img
+                                      src={convertFileSrc(thumb)}
+                                      alt=""
+                                      loading="lazy"
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
+                                      {isTemp ? (
+                                        <ImageIcon className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <Film className="h-3.5 w-3.5" />
+                                      )}
+                                    </div>
+                                  )}
+                                  {!isTemp && (
+                                    <span
+                                      className="absolute inset-x-0 top-0 h-[2px]"
+                                      style={{ backgroundColor: accent.color }}
+                                    />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                                    {roll.title}
+                                  </div>
+                                  <div className="truncate text-[11.5px] text-[var(--text-muted)]">
+                                    {isTemp
+                                      ? roll.formats.length
+                                        ? `格式：${roll.formats.join(" / ")}`
+                                        : "本地散图"
+                                      : [roll.filmStock, roll.camera, roll.lens, roll.labName]
+                                          .filter(Boolean)
+                                          .join(" · ") || "未填写胶卷/器材信息"}
+                                  </div>
+                                </div>
+                                <span className="hidden shrink-0 font-mono tabular-nums text-[11.5px] text-[var(--text-secondary)] sm:inline">
+                                  {isPending ? "—" : `${roll.pickedCount}/${roll.totalPhotos}`}
+                                </span>
+                                <span
+                                  className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                    isTemp
+                                      ? "border-[#0A84FF]/35 bg-[#0A84FF]/12 text-[#0A84FF]"
+                                      : isPending
+                                      ? "border-[#E8A849]/35 bg-[#E8A849]/15 text-[#C68620]"
+                                      : roll.status === "archived"
+                                      ? "border-[#34C759]/30 bg-[#34C759]/15 text-[#22A346]"
+                                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                                  }`}
+                                >
+                                  {isTemp
+                                    ? "临时图片"
+                                    : isPending
+                                    ? "待冲扫"
+                                    : roll.status === "archived"
+                                    ? "已归档"
+                                    : "选片中"}
+                                </span>
+                                <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+                                  {!isTemp && (
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setEditingRoll(roll);
+                                      }}
+                                      title="编辑项目信息"
+                                      className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--active-bg)] hover:text-[var(--text-primary)]"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteRoll(roll);
+                                    }}
+                                    title="仅从 Flimini 移除（绝不删除硬盘原片）"
+                                    className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--active-bg)] hover:text-[#E5484D]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : homeViewMode === "small" ? (
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                        {sec.items.map((roll) => {
+                          const accent = getBrandAccent(roll.filmStock);
+                          const isPending = roll.status === "pending";
+                          const isTemp = roll.status === "temp";
+                          const thumb = roll.coverThumbs[0];
+                          return (
+                            <div
+                              key={roll.id}
+                              onClick={() => setOpenRollId(roll.id)}
+                              className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition hover:border-[var(--border-strong)]"
+                            >
+                              {!isTemp && (
+                                <div
+                                  className="h-[2px] w-full opacity-90"
+                                  style={{ backgroundColor: accent.color }}
+                                />
+                              )}
+                              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-canvas)]">
+                                {thumb ? (
                                   <img
                                     src={convertFileSrc(thumb)}
                                     alt=""
                                     loading="lazy"
                                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                                   />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
+                                    {isTemp ? (
+                                      <ImageIcon className="h-5 w-5" />
+                                    ) : (
+                                      <Film className="h-5 w-5" />
+                                    )}
+                                  </div>
+                                )}
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteRoll(roll);
+                                  }}
+                                  title="仅从 Flimini 移除（绝不删除硬盘原片）"
+                                  className="absolute top-1.5 right-1.5 rounded-md bg-black/65 p-1 text-white/80 opacity-0 backdrop-blur-sm transition group-hover:opacity-100 hover:text-[#FF453A]"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                              <div className="flex flex-col gap-0.5 p-2.5">
+                                <div className="truncate text-[12px] font-medium text-[var(--text-primary)]">
+                                  {roll.title}
                                 </div>
-                              ) : (
-                                <div key={idx} className="h-full w-full bg-[var(--bg-elevated)]" />
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[12px] text-[var(--text-muted)]">
-                            {cacheProgress[roll.id]
-                              ? `后台缓存中 ${cacheProgress[roll.id].done}/${cacheProgress[roll.id].total}`
-                              : "点击打开项目"}
-                          </div>
-                        )}
-                        {cacheProgress[roll.id] && (
-                          <div className="absolute right-2 bottom-2 rounded-md border border-white/[0.1] bg-black/80 px-2 py-0.5 tabular-nums text-[11px] text-[#ECECEF] backdrop-blur-md">
-                            预热 {cacheProgress[roll.id].done}/{cacheProgress[roll.id].total}
-                          </div>
-                        )}
+                                <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                                  <span className="truncate">
+                                    {isTemp
+                                      ? "临时图片"
+                                      : roll.filmStock || (isPending ? "待冲扫" : "未标胶卷")}
+                                  </span>
+                                  {!isPending && (
+                                    <span className="shrink-0 font-mono tabular-nums">
+                                      {roll.pickedCount}/{roll.totalPhotos}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        {sec.items.map((roll) => {
+                          const accent = getBrandAccent(roll.filmStock);
+                          const isPending = roll.status === "pending";
+                          const isTemp = roll.status === "temp";
+                          const pickedPct =
+                            roll.totalPhotos > 0
+                              ? Math.round((roll.pickedCount / roll.totalPhotos) * 100)
+                              : 0;
+                          return (
+                            <div
+                              key={roll.id}
+                              onClick={() => {
+                                setOpenRollId(roll.id);
+                              }}
+                              className="metal-bevel group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition duration-200 hover:border-[var(--border-strong)]"
+                            >
+                              {!isTemp && (
+                                <div
+                                  className="h-[2px] w-full opacity-90"
+                                  style={{ backgroundColor: accent.color }}
+                                />
+                              )}
+
+                              {!isPending && (
+                                <div className="relative h-28 w-full overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                                  {roll.coverThumbs.length === 1 ? (
+                                    <img
+                                      src={convertFileSrc(roll.coverThumbs[0])}
+                                      alt=""
+                                      loading="lazy"
+                                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                                    />
+                                  ) : roll.coverThumbs.length > 1 ? (
+                                    <div className="grid h-full w-full grid-cols-3 gap-[2px] bg-[var(--bg-canvas)]">
+                                      {[0, 1, 2].map((idx) => {
+                                        const thumb = roll.coverThumbs[idx];
+                                        return thumb ? (
+                                          <div key={thumb} className="overflow-hidden bg-[var(--bg-elevated)]">
+                                            <img
+                                              src={convertFileSrc(thumb)}
+                                              alt=""
+                                              loading="lazy"
+                                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                                            />
+                                          </div>
+                                        ) : (
+                                          <div key={idx} className="h-full w-full bg-[var(--bg-elevated)]" />
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-[12px] text-[var(--text-muted)]">
+                                      {cacheProgress[roll.id]
+                                        ? `后台缓存中 ${cacheProgress[roll.id].done}/${cacheProgress[roll.id].total}`
+                                        : "点击打开"}
+                                    </div>
+                                  )}
+                                  {cacheProgress[roll.id] && (
+                                    <div className="absolute right-2 bottom-2 rounded-md border border-white/[0.1] bg-black/80 px-2 py-0.5 tabular-nums text-[11px] text-[#ECECEF] backdrop-blur-md">
+                                      预热 {cacheProgress[roll.id].done}/{cacheProgress[roll.id].total}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="flex flex-1 flex-col p-3.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <h3 className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+                                      {roll.title}
+                                    </h3>
+                                    <p className="mt-0.5 truncate font-mono text-[11.5px] text-[var(--text-secondary)]">
+                                      {isTemp
+                                        ? roll.formats.join(" / ") || "本地图片"
+                                        : roll.filmStock || "未标明胶卷型号"}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                      isTemp
+                                        ? "border-[#0A84FF]/35 bg-[#0A84FF]/12 text-[#0A84FF]"
+                                        : isPending
+                                        ? "border-[#E8A849]/35 bg-[#E8A849]/15 text-[#C68620]"
+                                        : roll.status === "archived"
+                                        ? "border-[#34C759]/30 bg-[#34C759]/15 text-[#22A346]"
+                                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                                    }`}
+                                  >
+                                    {isTemp
+                                      ? "临时图片"
+                                      : isPending
+                                      ? "待冲扫"
+                                      : roll.status === "archived"
+                                      ? "已归档"
+                                      : "选片中"}
+                                  </span>
+                                </div>
+
+                                {!isTemp && (
+                                  <div className="mt-2.5 space-y-1 text-[12px] text-[var(--text-secondary)]">
+                                    {(roll.camera || roll.lens) && (
+                                      <div className="flex items-center gap-1.5 truncate">
+                                        <Camera className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
+                                        <span className="truncate">
+                                          {[roll.camera, roll.lens].filter(Boolean).join(" · ")}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {roll.labName && (
+                                      <div className="flex items-center gap-1.5 truncate">
+                                        <Store className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
+                                        <span className="truncate">{roll.labName}</span>
+                                      </div>
+                                    )}
+                                    {roll.sceneNotes && (
+                                      <p className="line-clamp-2 pt-0.5 text-[12px] text-[var(--text-muted)]">
+                                        {roll.sceneNotes}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+
+                                {!isPending && roll.totalPhotos > 0 && (
+                                  <div className="mt-3">
+                                    <div className="h-[2px] w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                                      <div
+                                        style={{ width: `${pickedPct}%` }}
+                                        className="h-full bg-[#34C759]/85 transition-all duration-300"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+
+                                <div className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[12px]">
+                                  {isPending ? (
+                                    <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                      <FolderOpen className="h-3.5 w-3.5 text-[#E8A849]" strokeWidth={1.5} />
+                                      关联回片文件夹
+                                    </span>
+                                  ) : (
+                                    <span
+                                      title={roll.formats.length ? `扫描格式：${roll.formats.join(" / ")}` : undefined}
+                                      className="tabular-nums font-mono text-[12px] text-[var(--text-primary)]"
+                                    >
+                                      {roll.pickedCount}/{roll.totalPhotos}
+                                    </span>
+                                  )}
+
+                                  <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+                                    {!isTemp && (
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setEditingRoll(roll);
+                                        }}
+                                        title="编辑胶卷型号、机身、镜头与名称"
+                                        className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDeleteRoll(roll);
+                                      }}
+                                      title="仅从 Flimini 档案移除（绝不删除硬盘原片）"
+                                      className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[#E5484D]"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
-
-                    <div className="flex flex-1 flex-col p-3.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
-                            {roll.title}
-                          </h3>
-                          <p className="mt-0.5 truncate font-mono text-[11.5px] text-[var(--text-secondary)]">
-                            {roll.filmStock || "未标明胶卷型号"}
-                          </p>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                            isPending
-                              ? "border-[#E8A849]/35 bg-[#E8A849]/15 text-[#C68620]"
-                              : roll.status === "archived"
-                              ? "border-[#34C759]/30 bg-[#34C759]/15 text-[#22A346]"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
-                          }`}
-                        >
-                          {isPending ? "待冲扫" : roll.status === "archived" ? "已归档" : "选片中"}
-                        </span>
-                      </div>
-
-                      <div className="mt-2.5 space-y-1 text-[12px] text-[var(--text-secondary)]">
-                        {(roll.camera || roll.lens) && (
-                          <div className="flex items-center gap-1.5 truncate">
-                            <Camera className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
-                            <span className="truncate">
-                              {[roll.camera, roll.lens].filter(Boolean).join(" · ")}
-                            </span>
-                          </div>
-                        )}
-                        {roll.labName && (
-                          <div className="flex items-center gap-1.5 truncate">
-                            <Store className="h-3 w-3 shrink-0 text-[var(--text-muted)]" strokeWidth={1.5} />
-                            <span className="truncate">{roll.labName}</span>
-                          </div>
-                        )}
-                        {roll.sceneNotes && (
-                          <p className="line-clamp-2 pt-0.5 text-[12px] text-[var(--text-muted)]">
-                            {roll.sceneNotes}
-                          </p>
-                        )}
-                      </div>
-
-                      {!isPending && roll.totalPhotos > 0 && (
-                        <div className="mt-3">
-                          <div className="h-[2px] w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
-                            <div
-                              style={{ width: `${pickedPct}%` }}
-                              className="h-full bg-[#34C759]/85 transition-all duration-300"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-[12px]">
-                        {isPending ? (
-                          <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                            <FolderOpen className="h-3.5 w-3.5 text-[#E8A849]" strokeWidth={1.5} />
-                            关联回片文件夹
-                          </span>
-                        ) : (
-                          <span
-                            title={roll.formats.length ? `扫描格式：${roll.formats.join(" / ")}` : undefined}
-                            className="tabular-nums font-mono text-[12px] text-[var(--text-primary)]"
-                          >
-                            {roll.pickedCount}/{roll.totalPhotos}
-                          </span>
-                        )}
-
-                        <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingRoll(roll);
-                            }}
-                            title="编辑胶卷型号、机身、镜头与名称"
-                            className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-                          >
-                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteRoll(roll);
-                            }}
-                            title="仅从 Flimini 档案移除（绝不删除硬盘原片）"
-                            className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[#E5484D]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
                   </div>
-                );
-              })}
+                ))}
             </div>
           )}
         </section>

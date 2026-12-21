@@ -161,6 +161,17 @@ struct ImportFolderInput {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct BatchImportItem {
+    folder_path: String,
+    title: Option<String>,
+    film_stock: Option<String>,
+    camera: Option<String>,
+    lens: Option<String>,
+    lab_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BatchImportInput {
     folder_paths: Vec<String>,
     transfer_mode: String,
@@ -168,6 +179,8 @@ struct BatchImportInput {
     camera: Option<String>,
     lens: Option<String>,
     lab_name: Option<String>,
+    #[serde(default)]
+    items: Option<Vec<BatchImportItem>>,
 }
 
 #[derive(Serialize)]
@@ -574,7 +587,6 @@ fn list_rolls(state: State<AppDb>) -> Result<Vec<RollSummary>, String> {
                 COALESCE(GROUP_CONCAT(DISTINCT p.file_ext), '') AS formats_csv
              FROM rolls r
              LEFT JOIN photos p ON p.roll_id = r.id
-             WHERE r.status != 'temp'
              GROUP BY r.id
              ORDER BY r.updated_at DESC",
         )
@@ -725,24 +737,63 @@ async fn import_folders_batch(
         let state = app.state::<AppDb>();
         let mut roll_ids = Vec::new();
         let mut final_paths = Vec::new();
-        for folder_path in input.folder_paths {
-            let (roll_id, final_path) = import_one_roll_internal(
-                &app,
-                &state,
-                ImportFolderInput {
-                    folder_path,
-                    existing_roll_id: None,
-                    title: None,
-                    film_stock: input.film_stock.clone(),
-                    camera: input.camera.clone(),
-                    lens: input.lens.clone(),
-                    lab_name: input.lab_name.clone(),
-                    scene_notes: None,
-                    transfer_mode: Some(input.transfer_mode.clone()),
-                },
-            )?;
-            roll_ids.push(roll_id);
-            final_paths.push(final_path);
+        if let Some(items) = input.items.filter(|v| !v.is_empty()) {
+            for item in items {
+                let title = item.title.filter(|s| !s.trim().is_empty());
+                let film_stock = item
+                    .film_stock
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| input.film_stock.clone());
+                let camera = item
+                    .camera
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| input.camera.clone());
+                let lens = item
+                    .lens
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| input.lens.clone());
+                let lab_name = item
+                    .lab_name
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| input.lab_name.clone());
+                let (roll_id, final_path) = import_one_roll_internal(
+                    &app,
+                    &state,
+                    ImportFolderInput {
+                        folder_path: item.folder_path,
+                        existing_roll_id: None,
+                        title,
+                        film_stock,
+                        camera,
+                        lens,
+                        lab_name,
+                        scene_notes: None,
+                        transfer_mode: Some(input.transfer_mode.clone()),
+                    },
+                )?;
+                roll_ids.push(roll_id);
+                final_paths.push(final_path);
+            }
+        } else {
+            for folder_path in input.folder_paths {
+                let (roll_id, final_path) = import_one_roll_internal(
+                    &app,
+                    &state,
+                    ImportFolderInput {
+                        folder_path,
+                        existing_roll_id: None,
+                        title: None,
+                        film_stock: input.film_stock.clone(),
+                        camera: input.camera.clone(),
+                        lens: input.lens.clone(),
+                        lab_name: input.lab_name.clone(),
+                        scene_notes: None,
+                        transfer_mode: Some(input.transfer_mode.clone()),
+                    },
+                )?;
+                roll_ids.push(roll_id);
+                final_paths.push(final_path);
+            }
         }
         Ok(BatchImportResult {
             imported_count: roll_ids.len(),

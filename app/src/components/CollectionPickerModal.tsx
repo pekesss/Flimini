@@ -92,7 +92,7 @@ export default function CollectionPickerModal({
           <div className="flex items-center gap-2">
             <ListPlus className="h-4 w-4 text-[#0A84FF]" />
             <h3 className="text-[14.5px] font-semibold text-[#F5F5F7]">
-              放入清单（已选 {photoIds.length} 张）
+              放入收藏集（已选 {photoIds.length} 张）
             </h3>
           </div>
           <button
@@ -117,7 +117,7 @@ export default function CollectionPickerModal({
                 }`}
               >
                 <Copy className="h-3.5 w-3.5" />
-                复制到目标清单
+                复制到目标收藏集
               </button>
               <button
                 type="button"
@@ -129,12 +129,12 @@ export default function CollectionPickerModal({
                 }`}
               >
                 <ArrowRightLeft className="h-3.5 w-3.5" />
-                移动到目标清单
+                移动到目标收藏集
               </button>
             </div>
           ) : (
             <p className="rounded-lg border border-[var(--border-subtle)] bg-white/[0.02] px-3 py-2 text-[11.5px] text-[var(--text-muted)]">
-              采用轻量关联方式加入清单，零额外占用硬盘空间，原胶卷底片保持完整不变。
+              采用轻量关联方式加入收藏集，零额外占用硬盘空间，原胶卷底片保持完整不变。
             </p>
           )}
 
@@ -156,7 +156,7 @@ export default function CollectionPickerModal({
                       <FolderHeart className="h-3.5 w-3.5 text-[#E8A849]" />
                     )}
                     {col.name}
-                    {isSelf && <span className="text-[11px] text-[#636366]">（当前清单）</span>}
+                    {isSelf && <span className="text-[11px] text-[#636366]">（当前收藏集）</span>}
                   </span>
                   <span className="tabular-nums text-[11.5px] text-[var(--text-muted)]">
                     {col.photoCount} 张
@@ -171,7 +171,7 @@ export default function CollectionPickerModal({
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="新建清单名，如：2026 年度精选..."
+              placeholder="新建收藏集名称，如：2026 年度精选..."
               className="h-9 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[#141416] px-3 text-[12.5px] text-[#F5F5F7] placeholder-[#636366] outline-none focus:border-[#0A84FF]"
             />
             <button

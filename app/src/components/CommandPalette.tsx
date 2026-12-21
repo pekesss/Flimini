@@ -83,7 +83,7 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入命令、项目名、清单或功能（如：A4 排版 / 扶正 / 印样 / 幻灯片）..."
+            placeholder="输入命令、项目名、收藏集或功能（如：页面排版 / 校正方向 / 接触印样 / 幻灯片）..."
             className="w-full bg-transparent text-[13px] text-[#F5F5F7] placeholder-[#6E6E76] outline-none"
           />
           <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--hover-bg)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-muted)]">

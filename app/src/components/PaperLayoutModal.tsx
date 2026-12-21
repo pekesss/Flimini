@@ -925,7 +925,7 @@ export default function PaperLayoutModal({
           <div className="flex items-center gap-2.5">
             <BookOpen className="h-4 w-4 text-[#E8A849]" />
             <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
-              纸张排版设计工作台 · {paper.label} ({paper.mmW}×{paper.mmH}mm)
+              页面排版 · {paper.label} ({paper.mmW}×{paper.mmH}mm)
             </h2>
           </div>
           <div className="flex items-center gap-1.5">

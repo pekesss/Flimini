@@ -768,7 +768,7 @@ function EditPanel({
                             onClick={() => onSyncColorToRoll("picked")}
                             className="metal-bevel rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-30"
                           >
-                            精选片 ({counts.picked})
+                            精选照片 ({counts.picked})
                           </button>
                           <button
                             type="button"
@@ -801,7 +801,7 @@ function EditPanel({
                     ? `离线智能扶正中 ${orientProgress.done}/${orientProgress.total}`
                     : orientBusy
                     ? "加载模型中..."
-                    : "一键离线智能扶正整卷"}
+                    : "自动校正方向"}
                 </button>
               )}
               <div>

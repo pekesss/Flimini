@@ -120,7 +120,7 @@ export default function ImportModal({
       return;
     }
     if (!isBatch && mode === "bind" && !selectedRollId) {
-      setError("请选择一卷待冲扫档案，或切换为新建一卷。");
+      setError("请选择一个待导入项目，或切换为新建项目。");
       return;
     }
     setSubmitting(true);
@@ -175,7 +175,7 @@ export default function ImportModal({
           <div className="flex items-center gap-2.5">
             <FolderOpen className="h-4 w-4 text-[#0A84FF]" />
             <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-              {isBatch ? `批量导入 ${folders.length} 卷胶片` : "导入回片文件夹"}
+              {isBatch ? `批量导入 ${folders.length} 个项目` : "导入照片文件夹"}
             </h2>
           </div>
           <button
@@ -350,7 +350,7 @@ export default function ImportModal({
               >
                 <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                   <ArrowRightLeft className="h-3.5 w-3.5 text-[#0A84FF]" />
-                  安全转移
+                  移入总库
                 </div>
                 <span className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
                   拷贝校验后清理旧目录
@@ -369,7 +369,7 @@ export default function ImportModal({
               >
                 <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                   <Copy className="h-3.5 w-3.5 text-[#30D158]" />
-                  复制到库
+                  复制到总库
                 </div>
                 <span className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
                   归档进总库并保留原件
@@ -387,7 +387,7 @@ export default function ImportModal({
               >
                 <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[#FF9F0A]" />
-                  原地只读
+                  原地引用
                 </div>
                 <span className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
                   不搬动文件、零额外空间
@@ -408,7 +408,7 @@ export default function ImportModal({
                 }`}
               >
                 <Link2 className="h-3.5 w-3.5" />
-                认领待冲扫档案 ({pendingRolls.length})
+                关联已有项目 ({pendingRolls.length})
               </button>
               <button
                 type="button"
@@ -420,7 +420,7 @@ export default function ImportModal({
                 }`}
               >
                 <PlusCircle className="h-3.5 w-3.5" />
-                作为新胶卷导入
+                新建项目导入
               </button>
             </div>
           )}
@@ -448,7 +448,7 @@ export default function ImportModal({
                       </div>
                     </div>
                     <span className="shrink-0 rounded-full bg-[#FF9F0A]/15 px-2 py-0.5 text-[11px] text-[#FF9F0A]">
-                      待冲扫
+                      待导入
                     </span>
                   </button>
                 );
@@ -571,7 +571,7 @@ export default function ImportModal({
             <div className="space-y-3">
               {!isBatch && (
                 <div>
-                  <label className="mb-1 block text-[12px] text-[var(--text-secondary)]">胶卷标题</label>
+                  <label className="mb-1 block text-[12px] text-[var(--text-secondary)]">项目名称</label>
                   <input
                     type="text"
                     value={title}
@@ -669,10 +669,10 @@ export default function ImportModal({
                   ? "安全复制中..."
                   : "导入中..."
                 : isBatch
-                ? `确认导入 ${folders.length} 卷`
+                ? `确认导入 ${folders.length} 个项目`
                 : transferMode === "move"
-                ? "安全转移并导入"
-                : "确认导入胶卷"}
+                ? "移入总库并导入"
+                : "确认导入"}
             </button>
           </div>
         </form>

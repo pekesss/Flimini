@@ -61,7 +61,7 @@ const SHORTCUTS_LIST = [
   { group: "选片与标记", key: "Ctrl / Shift + 点击", desc: "底片带多选 / 区间连选" },
   { group: "看图视图", key: "左键长按 / Space", desc: "放大镜查焦点（滚轮调倍率）" },
   { group: "看图视图", key: "G / C / Y", desc: "网格视图 / 多图对比 / 原图前后对比" },
-  { group: "看图视图", key: "O / S / F", desc: "熄灯模式 / 幻灯机放映 / 全屏看图" },
+  { group: "看图视图", key: "O / S / F", desc: "聚焦视图 / 幻灯机放映 / 全屏看图" },
   { group: "编辑与导出", key: "L / R / \\", desc: "逆时针旋转 / 顺时针旋转 / 按住对比原片" },
   { group: "编辑与导出", key: "Ctrl + Z / Ctrl + E", desc: "撤销上一步 / 批量导出照片" },
 ];
@@ -528,14 +528,14 @@ export default function SettingsModal({
                 {matches("导入 转移 复制 原地 只读 import transfer") && (
                   <SettingRow
                     title="导入本地文件夹默认方式"
-                    desc="「安全转移」会先逐张字节校验再清理原目录，防止误删丢片。"
+                    desc="「移入总库」会先逐张字节校验再清理原目录，防止误删丢片。"
                   >
                     <div className="flex items-center gap-1">
                       {(
                         [
                           { id: "move", label: "校验转移" },
                           { id: "copy", label: "复制入库" },
-                          { id: "reference", label: "原地只读" },
+                          { id: "reference", label: "原地引用" },
                         ] as const
                       ).map((opt) => (
                         <button
@@ -622,7 +622,7 @@ export default function SettingsModal({
                 {matches("印样 纸底色 接触印样 contact sheet paper") && (
                   <SettingRow
                     title="接触印样默认纸张底色"
-                    desc="打开 4K 整卷接触印样大图时的默认背景纸色。"
+                    desc="打开接触印样时的默认背景纸色。"
                   >
                     <div className="flex items-center gap-1.5">
                       {(

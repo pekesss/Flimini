@@ -265,7 +265,7 @@ export default function ContactSheet({
             className="flex h-6 items-center gap-1.5 rounded-md border border-[#E8A849]/40 bg-[#E8A849]/14 px-2.5 text-[11px] font-medium text-[#E8A849] transition hover:bg-[#E8A849]/22 disabled:opacity-40"
           >
             <Download className="h-3 w-3" />
-            导出整卷印样大图
+            导出接触印样
           </button>
           <div className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px]">
           {(

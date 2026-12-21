@@ -140,7 +140,7 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
       { key: "Space + 左键", desc: "按住空格拖动平移画布" },
       { key: "Ctrl + 0 / ±", desc: "适应窗口 / 步进缩放" },
       { key: "C", desc: "进入 / 退出 2～4 张并排对比" },
-      { key: "O", desc: "熄灯模式（压暗四周界面，右键退出）" },
+      { key: "O", desc: "聚焦视图（压暗四周界面，右键退出）" },
       { key: "S", desc: "幻灯机放映" },
       { key: "F", desc: "全屏看图（右键或 Esc 退出）" },
       { key: "?", desc: "打开 / 关闭快捷键速查" },
@@ -150,7 +150,7 @@ const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }
     title: "调色与几何",
     items: [
       { key: "E", desc: "打开 / 收起右侧调色与几何面板" },
-      { key: "Y", desc: "原图前后对比（拉帘分屏 / 左右双图）" },
+      { key: "Y", desc: "原图前后对比（滑动对比 / 左右对比）" },
       { key: "\\", desc: "按住瞬间对比未编辑原片（Before）" },
       { key: "L / R", desc: "逆时针 / 顺时针旋转 90°" },
       { key: "Ctrl + A / D", desc: "全选当前筛选照片 / 取消全选" },
@@ -1339,8 +1339,8 @@ export default function Workbench({
       onRollUpdated();
       setSyncNotice(
         scope === "picked"
-          ? `已将当前调色同步至本卷 ${updated} 张保留片（原裁剪保留）`
-          : `已将当前调色同步至整卷 ${updated} 张照片（原裁剪保留）`
+          ? `已将当前调色同步至 ${updated} 张精选照片（原裁剪保留）`
+          : `已将当前调色同步至全部 ${updated} 张照片（原裁剪保留）`
       );
       setTimeout(() => setSyncNotice(null), 2800);
     },
@@ -2210,14 +2210,14 @@ export default function Workbench({
       {
         id: "wb-contact-sheet",
         group: "导出",
-        label: "导出 4K 整卷接触印样大图",
+        label: "导出接触印样",
         keywords: "contact sheet 35mm strip 4k",
         run: () => setShowContactExport(true),
       },
       {
         id: "wb-paper-layout",
         group: "导出",
-        label: "A4 纸张排版设计工作台",
+        label: "页面排版",
         keywords: "a4 paper layout print zine",
         run: () => setShowPaperLayout(true),
       },
@@ -2247,7 +2247,7 @@ export default function Workbench({
       {
         id: "wb-lights-out",
         group: "视图",
-        label: lightsOut ? "关闭熄灯模式" : "开启熄灯模式",
+        label: lightsOut ? "退出聚焦视图" : "进入聚焦视图",
         shortcut: "O",
         keywords: "lights out dim darkroom",
         run: () => setLightsOut((v) => !v),
@@ -2258,7 +2258,7 @@ export default function Workbench({
         {
           id: "wb-auto-orient",
           group: "工具",
-          label: "一键离线智能扶正整卷",
+          label: "自动校正方向",
           keywords: "orient rotate ai auto",
           run: () => handleAutoOrientRoll(),
         },
@@ -2312,7 +2312,7 @@ export default function Workbench({
               </span>
               {isTemp && (
                 <span className="shrink-0 whitespace-nowrap rounded border border-[#E8A849]/40 bg-[#E8A849]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#E8A849]">
-                  临时打开
+                  照片
                 </span>
               )}
               {roll.filmStock && (
@@ -2379,7 +2379,7 @@ export default function Workbench({
                 className="hidden shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 tabular-nums text-[11px] text-[var(--text-secondary)] xl:flex"
               >
                 <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.8} />
-                预热 {cacheProgress.done}/{cacheProgress.total}
+                生成预览 {cacheProgress.done}/{cacheProgress.total}
               </span>
             )}
 
@@ -2547,7 +2547,7 @@ export default function Workbench({
                     setExportMenuOpen(false);
                     setMoreMenuOpen((v) => !v);
                   }}
-                  title="更多工具与视图（扶正 / 幻灯片 / 熄灯 / 面板布局 / 归档 / 快捷键）"
+                  title="更多工具与视图（校正方向 / 幻灯片 / 聚焦视图 / 面板布局 / 归档 / 快捷键）"
                   className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
                     moreMenuOpen || lightsOut
                       ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
@@ -2576,7 +2576,7 @@ export default function Workbench({
                         >
                           <span className="flex items-center gap-2">
                             <Compass className="h-3.5 w-3.5 text-[#E8A849]" />
-                            一键智能扶正整卷
+                            自动校正方向
                           </span>
                         </button>
                       )}
@@ -2605,7 +2605,7 @@ export default function Workbench({
                       >
                         <span className="flex items-center gap-2">
                           <Moon className={`h-3.5 w-3.5 ${lightsOut ? "text-[#E8A849]" : "text-[var(--text-muted)]"}`} />
-                          {lightsOut ? "关闭熄灯模式" : "熄灯模式"}
+                          {lightsOut ? "退出聚焦视图" : "聚焦视图"}
                         </span>
                         <span className="font-mono text-[11px] text-[var(--text-muted)]">O</span>
                       </button>
@@ -2893,7 +2893,7 @@ export default function Workbench({
                   {rolls.some((r) => r.status === "temp") && (
                     <>
                       <div className="px-2 pt-2 pb-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
-                        临时图片
+                        照片
                       </div>
                       {rolls
                         .filter((r) => r.status === "temp")
@@ -2938,7 +2938,7 @@ export default function Workbench({
                   ) : (
                     <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                   )}
-                  <span>我的清单</span>
+                  <span>收藏集</span>
                   <span className="ml-1 font-mono text-[11px] font-normal text-[var(--text-muted)]">
                     ({collections.length})
                   </span>
@@ -2998,7 +2998,7 @@ export default function Workbench({
               className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--hover-bg)] disabled:opacity-40"
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#30D158]" strokeWidth={1.6} />
-              <span className="truncate">A4 纸张排版</span>
+              <span className="truncate">页面排版</span>
             </button>
           </div>
         </aside>
@@ -3118,7 +3118,7 @@ export default function Workbench({
               onClick={() => setCollectionPickerIds(Array.from(selectedIds))}
               className="rounded-full px-2.5 py-0.5 text-[#E8A849] transition hover:bg-[var(--hover-bg)]"
             >
-              放入清单
+              放入收藏集
             </button>
             <button
               type="button"
@@ -3161,7 +3161,7 @@ export default function Workbench({
             <button
               type="button"
               onClick={() => setLightsOut((v) => !v)}
-              title={lightsOut ? "关闭熄灯模式 (O)" : "熄灯模式 (O)"}
+              title={lightsOut ? "退出聚焦视图 (O)" : "聚焦视图 (O)"}
               className={`flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-[var(--hover-bg)] ${
                 lightsOut
                   ? "bg-[var(--active-bg)] text-[#E8A849]"
@@ -3485,14 +3485,14 @@ export default function Workbench({
                           onClick={() => setSplitCompare("curtain")}
                           className="rounded-full px-2.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
-                          拉帘分屏
+                          滑动对比
                         </button>
                         <button
                           type="button"
                           onClick={() => setSplitCompare("side")}
                           className="rounded-full bg-[#0A84FF] px-2.5 py-0.5 font-medium text-white"
                         >
-                          左右双图
+                          左右对比
                         </button>
                         <button
                           type="button"
@@ -3544,14 +3544,14 @@ export default function Workbench({
                           onClick={() => setSplitCompare("curtain")}
                           className="rounded-full bg-[#0A84FF] px-2.5 py-0.5 font-medium text-white"
                         >
-                          拉帘分屏
+                          滑动对比
                         </button>
                         <button
                           type="button"
                           onClick={() => setSplitCompare("side")}
                           className="rounded-full px-2.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
-                          左右双图
+                          左右对比
                         </button>
                         <button
                           type="button"
@@ -4158,8 +4158,8 @@ export default function Workbench({
               type="button"
               title={
                 selectedIds.size > 0
-                  ? `将已勾选的 ${selectedIds.size} 张照片放入清单`
-                  : "将当前照片放入清单（支持复制/移动到清单）"
+                  ? `将已勾选的 ${selectedIds.size} 张照片放入收藏集`
+                  : "将当前照片放入收藏集（支持复制/移动到收藏集）"
               }
               onClick={() => {
                 const ids =
@@ -4169,13 +4169,13 @@ export default function Workbench({
               className="flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11.5px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[#E8A849]"
             >
               <FolderPlus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              <span className="hidden xl:inline">放入清单</span>
+              <span className="hidden xl:inline">放入收藏集</span>
             </button>
 
             {collection && (
               <button
                 type="button"
-                title="从当前清单移出（原胶卷照片不受影响）"
+                title="从当前收藏集移出（原胶卷照片不受影响）"
                 onClick={async () => {
                   const ids =
                     selectedIds.size > 0 ? Array.from(selectedIds) : [activePhoto.id];
@@ -4233,7 +4233,7 @@ export default function Workbench({
                   <>
                     <button
                       type="button"
-                      title="原图前后对比：拉帘分屏 / 左右双图（快捷键 Y）"
+                      title="原图前后对比：滑动对比 / 左右对比（快捷键 Y）"
                       onClick={() => {
                         setCompareMode(false);
                         setSplitCompare((prev) => (prev === "off" ? "curtain" : "off"));
@@ -4381,7 +4381,7 @@ export default function Workbench({
             {roll.filmStock && <span className="hidden truncate sm:inline">{roll.filmStock}</span>}
             {cacheProgress && (
               <span className="tabular-nums text-[#E8A849]">
-                预热 {cacheProgress.done}/{cacheProgress.total}
+                生成预览 {cacheProgress.done}/{cacheProgress.total}
               </span>
             )}
             {orientProgress && (
@@ -4525,8 +4525,8 @@ export default function Workbench({
             setOrientBanner({
               message:
                 mode === "move"
-                  ? `已将 ${count} 张照片移动到清单「${targetName}」`
-                  : `已将 ${count} 张照片放入清单「${targetName}」`,
+                  ? `已将 ${count} 张照片移动到收藏集「${targetName}」`
+                  : `已将 ${count} 张照片放入收藏集「${targetName}」`,
             });
           }}
         />

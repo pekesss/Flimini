@@ -160,7 +160,7 @@ export default function ContactSheetExportModal({
           <div className="flex items-center gap-2.5">
             <LayoutGrid className="h-4 w-4 text-[#E8A849]" />
             <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-              导出整卷接触印样大图（{photos.length} 帧 → {buckets.length} 行）
+              导出接触印样（{photos.length} 帧 → {buckets.length} 行）
             </h2>
           </div>
           <div className="flex items-center gap-1">
@@ -630,7 +630,7 @@ export default function ContactSheetExportModal({
                 className="flex h-9 w-full items-center justify-center gap-2 rounded-full bg-[#0A84FF] text-[13px] font-medium text-white transition hover:bg-[#0A84FF]/90 disabled:opacity-45"
               >
                 <Download className="h-4 w-4" />
-                {exporting ? "多核拼图生成中..." : `生成 ${format.toUpperCase()} 整卷印样大图`}
+                {exporting ? "多核拼图生成中..." : `导出 ${format.toUpperCase()} 接触印样`}
               </button>
             </div>
           </div>

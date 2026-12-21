@@ -188,7 +188,7 @@ export default function NewRollModal({ history, onClose, onSubmit }: NewRollModa
               rows={2}
               value={sceneNotes}
               onChange={(e) => setSceneNotes(e.target.value)}
-              placeholder="记一下大概拍了什么，方便网盘回片时快速认领"
+              placeholder="记录拍摄主题、地点或备注（选填）"
               className="w-full resize-none rounded-xl border border-[var(--border-subtle)] bg-white/[0.05] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[#0A84FF]"
             />
           </div>
@@ -208,7 +208,7 @@ export default function NewRollModal({ history, onClose, onSubmit }: NewRollModa
               disabled={submitting}
               className="h-9 rounded-full bg-[#0A84FF] px-5 text-[13px] font-medium text-white transition hover:bg-[#0A84FF]/90 disabled:opacity-50"
             >
-              {submitting ? "保存中..." : "创建待冲扫档案"}
+              {submitting ? "保存中..." : "创建项目"}
             </button>
           </div>
         </form>

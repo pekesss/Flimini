@@ -1523,7 +1523,7 @@ export default function ExportModal({
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    整卷 ({allPhotos.length})
+                    全部照片 ({allPhotos.length})
                   </button>
                 </div>
               </div>

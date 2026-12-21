@@ -276,7 +276,7 @@ export default function App() {
       const selected = await open({
         multiple: true,
         directory: false,
-        title: "打开 1 张或多张图片（原片只读，将保留在首页「临时图片」栏）",
+        title: "打开 1 张或多张照片（原片只读，保留在首页「照片」栏）",
         filters: [
           { name: "照片文件", extensions: ["jpg", "jpeg", "png", "bmp", "tif", "tiff"] },
         ],
@@ -299,7 +299,7 @@ export default function App() {
         directory: true,
         multiple: !bindRollId,
         title: bindRollId
-          ? "选择要认领的回片文件夹"
+          ? "选择照片文件夹"
           : "选择 1 个或多个冲扫文件夹（也支持选包含多卷的父目录）",
       });
       if (!selected) return;
@@ -372,8 +372,8 @@ export default function App() {
   const navItems: { key: NavKey; label: string; icon: typeof Film; count: number }[] = [
     { key: "all", label: "全部", icon: Film, count: counts.all },
     { key: "projects", label: "项目", icon: FolderOpen, count: counts.projects },
-    { key: "temp", label: "临时图片", icon: ImageIcon, count: counts.temp },
-    { key: "pending", label: "待添加照片", icon: Clock, count: counts.pending },
+    { key: "temp", label: "照片", icon: ImageIcon, count: counts.temp },
+    { key: "pending", label: "待导入", icon: Clock, count: counts.pending },
     { key: "culling", label: "进行中", icon: SlidersHorizontal, count: counts.culling },
     { key: "archived", label: "已归档", icon: Archive, count: counts.archived },
     { key: "favorites", label: "我的精选", icon: Heart, count: counts.favorites },
@@ -538,7 +538,7 @@ export default function App() {
     for (const c of collections) {
       list.push({
         id: `col-${c.id}`,
-        group: "我的清单",
+        group: "收藏集",
         label: c.name,
         detail: `${c.photoCount}张`,
         keywords: "collection playlist favorites",
@@ -672,8 +672,8 @@ export default function App() {
         <FolderPlus className="h-8 w-8 text-[#E8A849]" strokeWidth={1.6} />
         <div className="text-[15px] font-semibold text-white">
           {openRollId && !openCollectionId && !isOpenTemp
-            ? "松开以追加文件夹到当前项目，或临时打开图片"
-            : "松开以导入文件夹或打开图片"}
+            ? "松开以追加文件夹到当前项目，或打开照片"
+            : "松开以导入文件夹或打开照片"}
         </div>
         <div className="text-[12px] text-[#A1A1A6]">
           支持 JPG / PNG / BMP / TIFF，原片始终只读
@@ -745,7 +745,7 @@ export default function App() {
     const virtualRoll: RollSummary = {
       id: `col:${activeOpenCollection.id}`,
       title: activeOpenCollection.name,
-      filmStock: "我的清单",
+      filmStock: "收藏集",
       camera: "",
       lens: "",
       labName: "",
@@ -848,7 +848,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              title="我的清单（再次点击收起/展开侧边栏 Ctrl+B）"
+              title="收藏集（再次点击收起/展开侧边栏 Ctrl+B）"
               onClick={() => {
                 if (activityTab === "collections" && sidebarOpen) {
                   setSidebarOpen(false);
@@ -921,7 +921,7 @@ export default function App() {
               className="flex h-11 items-center justify-between border-b border-[var(--border-subtle)] px-3.5"
             >
               <span className="text-[11.5px] font-semibold tracking-[0.12em] text-[var(--text-secondary)] uppercase">
-                {activityTab === "rolls" ? "FLIMINI · 项目库" : "FLIMINI · 我的清单"}
+                {activityTab === "rolls" ? "FLIMINI · 项目库" : "FLIMINI · 收藏集"}
               </span>
             </div>
 
@@ -962,11 +962,11 @@ export default function App() {
           <div>
             <div className="mb-1.5 flex items-center justify-between px-2.5">
               <span className="text-[11.5px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
-                我的清单
+                收藏集
               </span>
               <button
                 type="button"
-                title="新建清单"
+                title="新建收藏集"
                 onClick={() => {
                   setCreatingCol(true);
                   setNewColName("");
@@ -989,7 +989,7 @@ export default function App() {
                     if (e.key === "Escape") setCreatingCol(false);
                   }}
                   onBlur={handleCreateCollection}
-                  placeholder="输入清单名称，回车确认"
+                  placeholder="输入收藏集名称，回车确认"
                   className="h-7 w-full rounded-lg border border-[#0A84FF] bg-[var(--bg-canvas)] px-2 text-[12px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
                 />
               </div>
@@ -1140,11 +1140,11 @@ export default function App() {
             </div>
             <button
               onClick={handleOpenTempPhotos}
-              title="打开 1 张或多张图片：看图、调色、导出，原片只读，保留在首页「临时图片」栏 (Ctrl+O)"
+              title="打开 1 张或多张照片：看图、调色、导出，原片只读，保留在首页「照片」栏 (Ctrl+O)"
               className="metal-bevel flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
               <ImageIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
-              <span className="hidden lg:inline">打开图片</span>
+              <span className="hidden lg:inline">打开照片</span>
             </button>
             <button
               onClick={() => setShowNewRoll(true)}
@@ -1178,7 +1178,7 @@ export default function App() {
                   {rolls.length === 0 ? "开始你的第一卷胶片归档" : "当前筛选下暂无内容"}
                 </h1>
                 <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                  寄出前可以先「新建项目」记下胶卷与器材信息；收到网盘电子档后，用「导入项目」选择照片文件夹开始选片（原片永远只读）。单张或散图用「打开图片」即可，会保留在首页「临时图片」栏。
+                  寄出前可以先「新建项目」记下胶卷与器材信息；收到文件后，用「导入项目」选择照片文件夹开始选片（原片始终只读）。单张或零散照片用「打开照片」即可，会保留在首页「照片」栏。
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                   <button
@@ -1200,7 +1200,7 @@ export default function App() {
                     className="flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-4 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
                   >
                     <ImageIcon className="h-3.5 w-3.5" />
-                    打开图片
+                    打开照片
                   </button>
                 </div>
               </div>
@@ -1209,7 +1209,7 @@ export default function App() {
             <div className="space-y-8">
               {[
                 { key: "projects", title: "项目", sub: "按文件夹/胶卷归档的项目", items: projectRolls, isTemp: false },
-                { key: "temp", title: "临时图片", sub: "通过「打开图片」或拖入散图打开（原片只读）", items: tempRolls, isTemp: true },
+                { key: "temp", title: "照片", sub: "自由打开的本地照片（原片只读）", items: tempRolls, isTemp: true },
               ]
                 .filter((sec) => sec.items.length > 0)
                 .map((sec) => (
@@ -1279,7 +1279,7 @@ export default function App() {
                                     {isTemp
                                       ? roll.formats.length
                                         ? `格式：${roll.formats.join(" / ")}`
-                                        : "本地散图"
+                                        : "本地照片"
                                       : [roll.filmStock, roll.camera, roll.lens, roll.labName]
                                           .filter(Boolean)
                                           .join(" · ") || "未填写胶卷/器材信息"}
@@ -1300,9 +1300,9 @@ export default function App() {
                                   }`}
                                 >
                                   {isTemp
-                                    ? "临时图片"
+                                    ? "照片"
                                     : isPending
-                                    ? "待冲扫"
+                                    ? "待导入"
                                     : roll.status === "archived"
                                     ? "已归档"
                                     : "选片中"}
@@ -1390,8 +1390,8 @@ export default function App() {
                                 <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                                   <span className="truncate">
                                     {isTemp
-                                      ? "临时图片"
-                                      : roll.filmStock || (isPending ? "待冲扫" : "未标胶卷")}
+                                      ? "照片"
+                                      : roll.filmStock || (isPending ? "待导入" : "未标胶卷")}
                                   </span>
                                   {!isPending && (
                                     <span className="shrink-0 font-mono tabular-nums">
@@ -1465,7 +1465,7 @@ export default function App() {
                                   )}
                                   {cacheProgress[roll.id] && (
                                     <div className="absolute right-2 bottom-2 rounded-md border border-white/[0.1] bg-black/80 px-2 py-0.5 tabular-nums text-[11px] text-[#ECECEF] backdrop-blur-md">
-                                      预热 {cacheProgress[roll.id].done}/{cacheProgress[roll.id].total}
+                                      生成预览 {cacheProgress[roll.id].done}/{cacheProgress[roll.id].total}
                                     </div>
                                   )}
                                 </div>
@@ -1495,9 +1495,9 @@ export default function App() {
                                     }`}
                                   >
                                     {isTemp
-                                      ? "临时图片"
+                                      ? "照片"
                                       : isPending
-                                      ? "待冲扫"
+                                      ? "待导入"
                                       : roll.status === "archived"
                                       ? "已归档"
                                       : "选片中"}
@@ -1543,7 +1543,7 @@ export default function App() {
                                   {isPending ? (
                                     <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                                       <FolderOpen className="h-3.5 w-3.5 text-[#E8A849]" strokeWidth={1.5} />
-                                      关联回片文件夹
+                                      关联照片文件夹
                                     </span>
                                   ) : (
                                     <span
@@ -1600,7 +1600,7 @@ export default function App() {
             <span className="truncate">{libraryConfig?.libraryRoot || "未设置胶片总库"}</span>
           </span>
           <span className="tabular-nums">
-            {counts.all} 个项目 · {counts.favorites} 张精选
+            {counts.projects} 个项目{counts.temp > 0 ? ` · ${counts.temp} 组照片` : ""} · {counts.favorites} 张精选
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-3">

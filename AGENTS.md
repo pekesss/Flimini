@@ -10,7 +10,8 @@
 2. **查看任务看板**：阅读 `docs/tasks/TASK_BOARD.md`，明确当前处于哪个阶段、哪些任务正在进行中、上一位 AI 留下了什么交接说明。
 3. **对齐需求与架构**：
    - 产品需求与交互预期以 `docs/01_product_requirements.md` 为唯一基准；
-   - 技术栈选型、模块接口与开源借鉴方案以 `docs/02_architecture_and_refs.md` 为基准。
+   - 技术栈选型、模块接口与开源借鉴方案以 `docs/02_architecture_and_refs.md` 为基准；
+   - **动工修改代码前必读 `docs/08_ai_maintenance_guide.md`**（含前后端 1:1 渲染同源铁律、Windows WebView2 避坑、120fps 交互约定、隐性状态边界与全站正式术语表）。
 4. **收尾交接**：完成任何实质性改动后，必须在 `docs/tasks/TASK_BOARD.md` 的「AI 协作交接日志」中追加一条记录，写清：**日期时间、AI 标识、完成了什么、修改了哪些文件、测试/验证结果、以及遗留项或下一步建议**。
 
 ---

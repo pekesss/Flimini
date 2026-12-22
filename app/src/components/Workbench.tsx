@@ -108,6 +108,12 @@ interface UndoEntry {
   nextRating: number;
   nextRotation: number;
   nextEditJson: string;
+  batchEdits?: Array<{
+    photoId: string;
+    rotation: number;
+    prevEditJson: string;
+    nextEditJson: string;
+  }>;
 }
 
 interface PhotoEditHistoryEntry {
@@ -1033,6 +1039,35 @@ export default function Workbench({
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev, last]);
     setDraftEdit(null);
+    if (last.batchEdits && last.batchEdits.length > 0) {
+      const batch = last.batchEdits;
+      flashCullHud(`已撤销调色粘贴（${batch.length} 张）`, "neutral");
+      const thumbMap = new Map<string, string | null>();
+      for (const b of batch) {
+        try {
+          const nextThumb = await invoke<string | null>("update_photo_edit", {
+            photoId: b.photoId,
+            rotation: b.rotation,
+            editJson: b.prevEditJson,
+          });
+          if (nextThumb !== undefined) thumbMap.set(b.photoId, nextThumb);
+        } catch {}
+      }
+      const prevMap = new Map(batch.map((b) => [b.photoId, b.prevEditJson]));
+      setPhotos((prev) =>
+        prev.map((item) => {
+          const prevJson = prevMap.get(item.id);
+          if (prevJson === undefined) return item;
+          return {
+            ...item,
+            editJson: prevJson,
+            thumbPath: thumbMap.has(item.id) ? (thumbMap.get(item.id) ?? item.thumbPath) : item.thumbPath,
+          };
+        })
+      );
+      onRollUpdated();
+      return;
+    }
     setActiveId(last.photoId);
     flashCullHud("已撤销并回跳", "neutral");
     setPhotos((prev) =>
@@ -1077,6 +1112,35 @@ export default function Workbench({
     setRedoStack((prev) => prev.slice(0, -1));
     setUndoStack((prev) => [...prev, last]);
     setDraftEdit(null);
+    if (last.batchEdits && last.batchEdits.length > 0) {
+      const batch = last.batchEdits;
+      flashCullHud(`已重做调色粘贴（${batch.length} 张）`, "neutral");
+      const thumbMap = new Map<string, string | null>();
+      for (const b of batch) {
+        try {
+          const nextThumb = await invoke<string | null>("update_photo_edit", {
+            photoId: b.photoId,
+            rotation: b.rotation,
+            editJson: b.nextEditJson,
+          });
+          if (nextThumb !== undefined) thumbMap.set(b.photoId, nextThumb);
+        } catch {}
+      }
+      const nextMap = new Map(batch.map((b) => [b.photoId, b.nextEditJson]));
+      setPhotos((prev) =>
+        prev.map((item) => {
+          const nextJson = nextMap.get(item.id);
+          if (nextJson === undefined) return item;
+          return {
+            ...item,
+            editJson: nextJson,
+            thumbPath: thumbMap.has(item.id) ? (thumbMap.get(item.id) ?? item.thumbPath) : item.thumbPath,
+          };
+        })
+      );
+      onRollUpdated();
+      return;
+    }
     setActiveId(last.photoId);
     flashCullHud("已重做并回跳", "neutral");
     setPhotos((prev) =>
@@ -1654,29 +1718,48 @@ export default function Workbench({
           }
           if (updates.length > 0) {
             const map = new Map(updates.map((u) => [u.id, u]));
-            setEditUndoMap((prev) => {
-              const next = { ...prev };
-              for (const u of updates) {
-                const stack = next[u.id] ?? [];
-                next[u.id] = [
-                  ...stack.slice(-49),
-                  {
-                    prevRotation: u.prevRotation,
+            if (editOpen && updates.length === 1) {
+              const u = updates[0];
+              setEditUndoMap((prev) => {
+                const stack = prev[u.id] ?? [];
+                return {
+                  ...prev,
+                  [u.id]: [
+                    ...stack.slice(-49),
+                    {
+                      prevRotation: u.prevRotation,
+                      prevEditJson: u.prevEditJson,
+                      nextRotation: u.prevRotation,
+                      nextEditJson: u.editJson,
+                    },
+                  ],
+                };
+              });
+              setEditRedoMap((prev) => (prev[u.id]?.length ? { ...prev, [u.id]: [] } : prev));
+            } else {
+              const first = updates[0];
+              setUndoStack((prev) => [
+                ...prev.slice(-49),
+                {
+                  photoId: first.id,
+                  prevPick: activePhoto.pickStatus,
+                  prevRating: activePhoto.rating,
+                  prevRotation: first.prevRotation,
+                  prevEditJson: first.prevEditJson,
+                  nextPick: activePhoto.pickStatus,
+                  nextRating: activePhoto.rating,
+                  nextRotation: first.prevRotation,
+                  nextEditJson: first.editJson,
+                  batchEdits: updates.map((u) => ({
+                    photoId: u.id,
+                    rotation: u.prevRotation,
                     prevEditJson: u.prevEditJson,
-                    nextRotation: u.prevRotation,
                     nextEditJson: u.editJson,
-                  },
-                ];
-              }
-              return next;
-            });
-            setEditRedoMap((prev) => {
-              const next = { ...prev };
-              for (const u of updates) {
-                if (next[u.id]?.length) next[u.id] = [];
-              }
-              return next;
-            });
+                  })),
+                },
+              ]);
+              setRedoStack([]);
+            }
             setPhotos((prev) =>
               prev.map((p) => {
                 const u = map.get(p.id);
@@ -2353,22 +2436,22 @@ export default function Workbench({
       },
     ];
     if (!collection) {
-      cmds.push(
-        {
-          id: "wb-auto-orient",
-          group: "工具",
-          label: "自动校正方向",
-          keywords: "orient rotate ai auto",
-          run: () => handleAutoOrientRoll(),
-        },
-        {
+      cmds.push({
+        id: "wb-auto-orient",
+        group: "工具",
+        label: "自动校正方向",
+        keywords: "orient rotate ai auto",
+        run: () => handleAutoOrientRoll(),
+      });
+      if (!isTemp) {
+        cmds.push({
           id: "wb-edit-roll",
           group: "项目",
-          label: "编辑当前项目档案信息",
+          label: "编辑当前项目信息",
           keywords: "rename film camera lens meta",
           run: () => setShowEditRoll(true),
-        }
-      );
+        });
+      }
     }
     onRegisterCommands(cmds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3705,6 +3788,7 @@ export default function Workbench({
                               draggable={false}
                               style={{
                                 transform: `rotate(${activePhoto.rotation + activeEdit.straighten}deg) scale(${sScale * flipX}, ${sScale * flipY})`,
+                                clipPath: clipInset,
                                 filter: colorFilterUrl,
                               }}
                               className="max-h-full max-w-full object-contain"
@@ -4673,7 +4757,7 @@ export default function Workbench({
           onClose={() => setShowEditRoll(false)}
           onSaved={() => {
             onRollUpdated();
-            setOrientBanner({ message: "胶卷档案信息已更新" });
+            setOrientBanner({ message: "项目信息已更新" });
           }}
         />
       )}

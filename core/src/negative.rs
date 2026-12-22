@@ -351,7 +351,7 @@ mod tests {
         // 10% outermost pure-white lightbox leak border
         for y in 0..200u32 {
             for x in 0..200u32 {
-                if x < 20 || x >= 180 || y < 20 || y >= 180 {
+                if !(20..180).contains(&x) || !(20..180).contains(&y) {
                     img.put_pixel(x, y, Rgb([255, 255, 255]));
                 }
             }

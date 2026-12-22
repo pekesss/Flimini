@@ -359,7 +359,7 @@ export default function App() {
   const handleDeleteRoll = (roll: RollSummary) => {
     setConfirmAction({
       title: `移除档案「${roll.title}」？`,
-      desc: "仅从 Flimini 移除本卷档案及选片/调色记录，硬盘上的原始底片文件不受任何影响。",
+      desc: "仅从 Flimini 移除本项目记录及选片/调色数据，硬盘上的原始照片文件不受任何影响。",
       confirmLabel: "确认移除",
       onConfirm: async () => {
         await invoke("delete_roll", { rollId: roll.id });
@@ -465,11 +465,39 @@ export default function App() {
       ) {
         e.preventDefault();
         setSidebarOpen((v) => !v);
+        return;
+      }
+      if (e.key === "Escape" && !openRollId && !openCollectionId) {
+        if (confirmAction) {
+          e.preventDefault();
+          setConfirmAction(null);
+        } else if (importState) {
+          e.preventDefault();
+          setImportState(null);
+        } else if (showNewRoll) {
+          e.preventDefault();
+          setShowNewRoll(false);
+        } else if (editingRoll) {
+          e.preventDefault();
+          setEditingRoll(null);
+        } else if (showLibraryModal && libraryConfig?.libraryRoot) {
+          e.preventDefault();
+          setShowLibraryModal(false);
+        }
       }
     };
     window.addEventListener("keydown", onGlobalKeyDown);
     return () => window.removeEventListener("keydown", onGlobalKeyDown);
-  }, [openRollId, openCollectionId]);
+  }, [
+    openRollId,
+    openCollectionId,
+    confirmAction,
+    importState,
+    showNewRoll,
+    editingRoll,
+    showLibraryModal,
+    libraryConfig?.libraryRoot,
+  ]);
 
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
     const list: PaletteCommand[] = [...wbPaletteCommands];
@@ -490,7 +518,7 @@ export default function App() {
         {
           id: "home-temp-open",
           group: "快捷",
-          label: "打开图片（单张或多张，不建项目）",
+          label: "打开照片（单张或多张）",
           shortcut: "Ctrl+O",
           keywords: "temp quick open photo image",
           run: () => handleOpenTempPhotos(),

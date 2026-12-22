@@ -1070,12 +1070,12 @@ export default function PaperLayoutModal({
             <div className="relative flex flex-col items-start justify-center">
               {showRulers && (
                 <div className="flex items-end">
-                  <div className="flex h-5 w-5 shrink-0 items-center justify-center border-r border-b border-white/15 bg-[#1B1B20] font-mono text-[8px] text-white/45">
+                  <div className="flex h-6 w-6 shrink-0 items-center justify-center border-r border-b border-white/15 bg-[#1B1B20] font-mono text-[8.5px] text-white/45">
                     mm
                   </div>
                   <div
                     style={{ width: paperPxSize.w }}
-                    className="relative h-5 overflow-hidden border-b border-white/15 bg-[#1B1B20]"
+                    className="relative h-6 overflow-hidden border-b border-white/15 bg-[#1B1B20]"
                   >
                     {hTicks.map((t) => (
                       <div
@@ -1084,12 +1084,12 @@ export default function PaperLayoutModal({
                         className="absolute bottom-0 flex flex-col items-start"
                       >
                         {t.major && t.mm > 0 && t.mm < paper.mmW && (
-                          <span className="ml-0.5 -translate-y-0.5 font-mono text-[8.5px] leading-none text-white/50">
+                          <span className="mb-0.5 ml-1 font-mono text-[8.5px] leading-none text-white/55">
                             {t.mm}
                           </span>
                         )}
                         <span
-                          className={`w-px ${t.major ? "h-2.5 bg-white/45" : "h-1.5 bg-white/20"}`}
+                          className={`w-px ${t.major ? "h-2 bg-white/45" : "h-1.5 bg-white/20"}`}
                         />
                       </div>
                     ))}
@@ -1107,7 +1107,7 @@ export default function PaperLayoutModal({
                 {showRulers && (
                   <div
                     style={{ height: paperPxSize.h }}
-                    className="relative w-5 shrink-0 overflow-hidden border-r border-white/15 bg-[#1B1B20]"
+                    className="relative w-6 shrink-0 overflow-hidden border-r border-white/15 bg-[#1B1B20]"
                   >
                     {vTicks.map((t) => (
                       <div
@@ -1118,13 +1118,13 @@ export default function PaperLayoutModal({
                         {t.major && t.mm > 0 && t.mm < paper.mmH && (
                           <span
                             style={{ writingMode: "vertical-rl" }}
-                            className="mr-0.5 rotate-180 font-mono text-[8.5px] leading-none text-white/50"
+                            className="mr-1 rotate-180 font-mono text-[8.5px] leading-none text-white/55"
                           >
                             {t.mm}
                           </span>
                         )}
                         <span
-                          className={`h-px ${t.major ? "w-2.5 bg-white/45" : "w-1.5 bg-white/20"}`}
+                          className={`h-px ${t.major ? "w-2 bg-white/45" : "w-1.5 bg-white/20"}`}
                         />
                       </div>
                     ))}

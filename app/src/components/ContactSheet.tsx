@@ -39,7 +39,7 @@ const ContactCard = React.memo(function ContactCard({
       onClick={(e) => onSelect(e, photo, index)}
       onDoubleClick={() => onOpenSingle(photo)}
       style={{ contentVisibility: "auto", containIntrinsicSize: "220px 180px" }}
-      className={`group relative flex flex-col overflow-hidden rounded-xl border bg-[#121216] p-1.5 transition duration-150 ${
+      className={`group relative flex flex-col overflow-hidden rounded-xl border bg-[#121216] p-2 transition duration-150 ${
         isSelected
           ? "border-[#0A84FF] shadow-[0_0_16px_rgba(10,132,255,0.28)]"
           : isActive
@@ -47,7 +47,7 @@ const ContactCard = React.memo(function ContactCard({
           : "border-white/[0.07] hover:border-white/[0.22]"
       }`}
     >
-      <div className="mb-1.5 flex items-center justify-between px-1">
+      <div className="mb-2 flex items-center justify-between px-1">
         <div className="flex items-center gap-1.5">
           <span className="font-mono tabular-nums text-[11px] tracking-[0.12em] text-[#E8A849]/90">
             {String(photo.frameIndex).padStart(2, "0")}

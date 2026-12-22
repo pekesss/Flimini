@@ -117,8 +117,6 @@ interface PhotoEditHistoryEntry {
   nextEditJson: string;
 }
 
-const BLACK_ARROW_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 18.5 L8.6 14.4 L11.8 21 L14.2 19.8 L11 13.3 L16.8 13.3 Z' fill='%23111113' stroke='%23E5E5EA' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E") 4 2, default`;
-
 const EYEDROPPER_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M3 21l3.6-.9L17.2 9.5a2.1 2.1 0 0 0-3-3L3.6 17.1 3 21z' fill='%2318181D' stroke='%23FFFFFF' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpath d='M12.5 7.2l4.3 4.3' stroke='%23E8A849' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='3' cy='21' r='1.3' fill='%23E8A849' stroke='%23111113' stroke-width='0.6'/%3E%3C/svg%3E") 3 21, crosshair`;
 
 const SHORTCUT_GROUPS: { title: string; items: { key: string; desc: string }[] }[] = [
@@ -296,18 +294,9 @@ export default function Workbench({
       return false;
     }
   });
-  const [loupeShape, setLoupeShape] = useState<"square" | "circle">(() => {
-    try {
-      return localStorage.getItem("flimini.loupeShape") === "circle" ? "circle" : "square";
-    } catch {
-      return "square";
-    }
-  });
-
   useEffect(() => {
     if (!appSettings) return;
     setAutoAdvance(appSettings.autoAdvance);
-    setLoupeShape(appSettings.loupeShape);
     setLoupeZoom(appSettings.defaultLoupeZoom);
   }, [appSettings]);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -327,12 +316,37 @@ export default function Workbench({
     imgW: number;
     imgH: number;
   }>({ visible: false, clientX: 0, clientY: 0, relX: 0, relY: 0, imgW: 0, imgH: 0 });
-  const [compareLoupe, setCompareLoupe] = useState<{ active: boolean; nx: number; ny: number }>({
+  const [compareLoupe, setCompareLoupe] = useState<{
+    active: boolean;
+    nx: number;
+    ny: number;
+    cardW: number;
+    cardH: number;
+  }>({
     active: false,
     nx: 0.5,
     ny: 0.5,
+    cardW: 600,
+    cardH: 600,
   });
+  const compareCardRectRef = useRef<DOMRect | null>(null);
+  const compareRafRef = useRef<number | null>(null);
+  const compareNextPosRef = useRef<{ nx: number; ny: number; cardW: number; cardH: number } | null>(null);
   const loupeFlipRef = useRef<{ x: boolean; y: boolean }>({ x: false, y: false });
+  const loupeRootRef = useRef<HTMLDivElement | null>(null);
+  const loupeFrameSvgRef = useRef<SVGSVGElement | null>(null);
+  const loupeImgWrapRef = useRef<HTMLDivElement | null>(null);
+  const loupeBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const loupeFrameRectRef = useRef<DOMRect | null>(null);
+  const loupeClientRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const loupeRafRef = useRef<number | null>(null);
+  const loupeActiveRef = useRef(false);
+  loupeActiveRef.current = mouseLoupeHeld;
+  const loupeMetricsRef = useRef<{ baseW: number; baseH: number; effectiveZoom: number }>({
+    baseW: 1,
+    baseH: 1,
+    effectiveZoom: 4,
+  });
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
@@ -443,36 +457,6 @@ export default function Workbench({
       },
     []
   );
-
-  const barrelMapUrl = useMemo(() => {
-    const size = 128;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return "";
-    const imgData = ctx.createImageData(size, size);
-    const data = imgData.data;
-    const half = size / 2;
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const nx = (x - half) / half;
-        const ny = (y - half) / half;
-        const r = Math.sqrt(nx * nx + ny * ny);
-        const edge = Math.max(0, (r - 0.52) / 0.9);
-        const strength = edge * edge * edge;
-        const dx = Math.max(-1, Math.min(1, nx * strength * 1.35));
-        const dy = Math.max(-1, Math.min(1, ny * strength * 1.35));
-        const idx = (y * size + x) * 4;
-        data[idx] = Math.round(128 + dx * 127);
-        data[idx + 1] = Math.round(128 + dy * 127);
-        data[idx + 2] = 128;
-        data[idx + 3] = 255;
-      }
-    }
-    ctx.putImageData(imgData, 0, 0);
-    return canvas.toDataURL("image/png");
-  }, []);
 
   const lastProgressReloadRef = useRef<number>(0);
 
@@ -2011,9 +1995,124 @@ export default function Workbench({
       .slice(0, 4);
   }, [compareIds, photos]);
 
+  const syncLoupeDom = useCallback(() => {
+    const root = loupeRootRef.current;
+    const imgWrap = loupeImgWrapRef.current;
+    const rect = loupeFrameRectRef.current;
+    if (!root || !imgWrap || !rect || rect.width === 0 || rect.height === 0) return;
+
+    const size = 284;
+    const margin = 10;
+    const topSafe = 50;
+    const hyst = 16;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const { x: rawClientX, y: rawClientY } = loupeClientRef.current;
+    const clientX = Math.min(rect.right, Math.max(rect.left, rawClientX));
+    const clientY = Math.min(rect.bottom, Math.max(rect.top, rawClientY));
+
+    let flipX = loupeFlipRef.current.x;
+    if (!flipX) {
+      if (clientX + size + margin > vw && clientX - size >= margin) flipX = true;
+    } else if (clientX - size < margin || clientX + size + margin + hyst < vw) {
+      flipX = false;
+    }
+
+    let flipY = loupeFlipRef.current.y;
+    if (!flipY) {
+      if (clientY + size + margin > vh && clientY - size >= topSafe) flipY = true;
+    } else if (clientY - size < topSafe || clientY + size + margin + hyst < vh) {
+      flipY = false;
+    }
+    loupeFlipRef.current = { x: flipX, y: flipY };
+
+    const rawLeft = flipX ? clientX - size : clientX;
+    const rawTop = flipY ? clientY - size : clientY;
+    const left = Math.min(vw - size - margin, Math.max(margin, rawLeft));
+    const top = Math.min(vh - size - margin, Math.max(topSafe, rawTop));
+
+    const relX = clientX - rect.left;
+    const relY = clientY - rect.top;
+    const nx = relX / Math.max(1, rect.width);
+    const ny = relY / Math.max(1, rect.height);
+    const { baseW, baseH, effectiveZoom } = loupeMetricsRef.current;
+    const shiftX = -(nx - 0.5) * baseW * effectiveZoom;
+    const shiftY = -(ny - 0.5) * baseH * effectiveZoom;
+
+    root.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    imgWrap.style.transform = `translate3d(${shiftX}px, ${shiftY}px, 0)`;
+    if (loupeFrameSvgRef.current) {
+      loupeFrameSvgRef.current.style.transform = `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`;
+    }
+    if (loupeBadgeRef.current) {
+      loupeBadgeRef.current.style.top = flipY ? "14px" : "auto";
+      loupeBadgeRef.current.style.bottom = flipY ? "auto" : "14px";
+      loupeBadgeRef.current.style.left = flipX ? "14px" : "auto";
+      loupeBadgeRef.current.style.right = flipX ? "auto" : "14px";
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!loupeActive) return;
+    const onMove = (e: PointerEvent) => {
+      if (!loupeActiveRef.current) return;
+      loupeClientRef.current = { x: e.clientX, y: e.clientY };
+      if (loupeRafRef.current === null) {
+        loupeRafRef.current = requestAnimationFrame(() => {
+          loupeRafRef.current = null;
+          syncLoupeDom();
+        });
+      }
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      if (loupeRafRef.current !== null) {
+        cancelAnimationFrame(loupeRafRef.current);
+        loupeRafRef.current = null;
+      }
+    };
+  }, [loupeActive, syncLoupeDom]);
+
+  useEffect(() => {
+    if (!compareLoupe.active) return;
+    const onMove = (e: PointerEvent) => {
+      const rect = compareCardRectRef.current;
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      const clampedX = Math.min(rect.right, Math.max(rect.left, e.clientX));
+      const clampedY = Math.min(rect.bottom, Math.max(rect.top, e.clientY));
+      const nx = (clampedX - rect.left) / rect.width;
+      const ny = (clampedY - rect.top) / rect.height;
+      compareNextPosRef.current = { nx, ny, cardW: rect.width, cardH: rect.height };
+      if (compareRafRef.current === null) {
+        compareRafRef.current = requestAnimationFrame(() => {
+          compareRafRef.current = null;
+          const next = compareNextPosRef.current;
+          if (next) setCompareLoupe((prev) => (prev.active ? { active: true, ...next } : prev));
+        });
+      }
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      if (compareRafRef.current !== null) {
+        cancelAnimationFrame(compareRafRef.current);
+        compareRafRef.current = null;
+      }
+    };
+  }, [compareLoupe.active]);
+
+  useEffect(() => {
+    if (loupeActive) {
+      syncLoupeDom();
+    }
+  }, [loupeActive, loupeZoom, stageZoom, imgBox.w, imgBox.h, syncLoupeDom]);
+
   const updateLoupeFromClient = (clientX: number, clientY: number) => {
     const rect = frameRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0 || rect.height === 0) return;
+    loupeFrameRectRef.current = rect;
+    loupeClientRef.current = { x: clientX, y: clientY };
     const relX = Math.min(rect.width, Math.max(0, clientX - rect.left));
     const relY = Math.min(rect.height, Math.max(0, clientY - rect.top));
     setLoupePos({
@@ -2136,8 +2235,8 @@ export default function Workbench({
     setMouseLoupeHeld(true);
   };
 
-  const handleImagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    updateLoupeFromClient(e.clientX, e.clientY);
+  const handleImagePointerMove = (_e: React.PointerEvent<HTMLDivElement>) => {
+    // Loupe tracking runs via rAF + direct DOM transform in window pointermove when active
   };
 
   const handleLoupeWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -2736,7 +2835,9 @@ export default function Workbench({
       {leftBarOpen && !immersive && (
         <aside
           style={{ width: leftPanelWidth }}
-          className="relative flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)]"
+          className={`relative flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-chrome)] transition-opacity duration-300 ${
+            lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
+          }`}
         >
           <div
             onPointerDown={startPanelResize(
@@ -3048,7 +3149,7 @@ export default function Workbench({
             : negSampling
             ? { cursor: EYEDROPPER_CURSOR }
             : loupeActive
-            ? { cursor: BLACK_ARROW_CURSOR }
+            ? { cursor: "none" }
             : undefined
         }
         className={`relative flex flex-1 items-center justify-center overflow-hidden transition-colors duration-300 ${
@@ -3257,10 +3358,10 @@ export default function Workbench({
         ) : compareMode && comparePhotos.length >= 2 ? (
           <div
             onWheel={handleLoupeWheel}
-            style={compareLoupe.active ? { cursor: BLACK_ARROW_CURSOR } : undefined}
+            style={compareLoupe.active ? { cursor: "none" } : undefined}
             className="relative flex h-full w-full flex-col gap-2"
           >
-            <div className="flex shrink-0 items-center justify-between px-1 text-[12px] text-[var(--text-secondary)]">
+            <div className="flex shrink-0 items-center justify-between pr-28 pl-1 text-[12px] text-[var(--text-secondary)]">
               <span>并排对比 {comparePhotos.length} 张 · 长按左键同步放大检视合焦（滚轮调倍率） · Esc 退出对比</span>
               <span className="font-mono text-[#E8A849]/90">
                 {compareLoupe.active ? `同步放大 ${loupeZoom.toFixed(1)}×` : "按住左键同步放大"}
@@ -3278,16 +3379,37 @@ export default function Workbench({
                   ? convertFileSrc(p.thumbPath)
                   : null;
                 const isSelected = p.id === activePhoto?.id;
-                const isCircle = loupeShape === "circle";
-                const loupeDia = comparePhotos.length <= 2 ? 210 : 156;
-                const bezel = isCircle ? 12 : 10;
+                const loupeSize = comparePhotos.length <= 2 ? 236 : 176;
+                const cmpClipId = `flimini-bridge-cmp-clip-${p.id}`;
+                const cmpOuterPath =
+                  "M 42,4 Q 142,-1 242,4 C 266,5 279,18 280,42 Q 285,142 280,242 C 279,266 266,279 242,280 Q 142,285 42,280 C 18,279 5,266 4,242 Q -1,142 4,42 C 5,18 18,5 42,4 Z";
+                const cmpInnerPath =
+                  "M 44,11 Q 142,6 240,11 C 261,12 272,23 273,44 Q 278,142 273,240 C 272,261 261,272 240,273 Q 142,278 44,273 C 23,272 12,261 11,240 Q 6,142 11,44 C 12,23 23,12 44,11 Z";
+                const cmpPad = 8;
+                const cmpLeft = Math.max(
+                  cmpPad,
+                  Math.min(
+                    Math.max(cmpPad, compareLoupe.cardW - loupeSize - cmpPad),
+                    compareLoupe.nx * compareLoupe.cardW - loupeSize / 2
+                  )
+                );
+                const cmpTop = Math.max(
+                  cmpPad,
+                  Math.min(
+                    Math.max(cmpPad, compareLoupe.cardH - loupeSize - cmpPad),
+                    compareLoupe.ny * compareLoupe.cardH - loupeSize / 2
+                  )
+                );
 
-                const updateComparePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+                const startCompareLoupe = (e: React.PointerEvent<HTMLDivElement>) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   if (rect.width <= 0 || rect.height <= 0) return;
-                  const nx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                  const ny = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-                  setCompareLoupe({ active: true, nx, ny });
+                  compareCardRectRef.current = rect;
+                  const clampedX = Math.min(rect.right, Math.max(rect.left, e.clientX));
+                  const clampedY = Math.min(rect.bottom, Math.max(rect.top, e.clientY));
+                  const nx = (clampedX - rect.left) / rect.width;
+                  const ny = (clampedY - rect.top) / rect.height;
+                  setCompareLoupe({ active: true, nx, ny, cardW: rect.width, cardH: rect.height });
                 };
 
                 const pEdit = parsePhotoEdit(p.editJson);
@@ -3308,11 +3430,7 @@ export default function Workbench({
                       if ((e.target as HTMLElement).closest("button")) return;
                       e.preventDefault();
                       setActiveId(p.id);
-                      updateComparePointer(e);
-                    }}
-                    onPointerMove={(e) => {
-                      if (!compareLoupe.active) return;
-                      updateComparePointer(e);
+                      startCompareLoupe(e);
                     }}
                     className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[var(--bg-chrome)] p-3 transition ${
                       isSelected
@@ -3341,45 +3459,100 @@ export default function Workbench({
                     {compareLoupe.active && src && (
                       <div
                         style={{
-                          width: loupeDia + bezel * 2,
-                          height: loupeDia + bezel * 2,
-                          padding: bezel,
-                          background: isCircle
-                            ? "linear-gradient(135deg, #36363d 0%, #19191e 48%, #28282f 100%)"
-                            : "linear-gradient(145deg, #2d2d33 0%, #17171b 52%, #222228 100%)",
-                          boxShadow:
-                            "0 20px 48px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.18), inset 0 1px 2px rgba(255,255,255,0.2)",
+                          left: 0,
+                          top: 0,
+                          width: loupeSize,
+                          height: loupeSize,
+                          transform: `translate3d(${cmpLeft}px, ${cmpTop}px, 0)`,
+                          willChange: "transform",
                         }}
-                        className={`pointer-events-none absolute top-1/2 left-1/2 z-20 -translate-x-1/2 -translate-y-1/2 ${
-                          isCircle ? "rounded-full" : "rounded-2xl"
-                        }`}
+                        className="pointer-events-none absolute z-20"
                       >
+                        <svg
+                          width={loupeSize}
+                          height={loupeSize}
+                          viewBox="0 0 284 284"
+                          className="pointer-events-none absolute inset-0"
+                          aria-hidden="true"
+                        >
+                          <defs>
+                            <clipPath id={cmpClipId} clipPathUnits="objectBoundingBox">
+                              <path
+                                d={cmpInnerPath}
+                                transform="scale(0.00352112676, 0.00352112676)"
+                              />
+                            </clipPath>
+                          </defs>
+                          <path d={cmpOuterPath} fill="rgba(0,0,0,0.32)" transform="translate(0, 5)" />
+                          <path d={cmpOuterPath} fill="#08080A" />
+                        </svg>
+
                         <div
                           style={{
-                            width: loupeDia,
-                            height: loupeDia,
-                            backgroundImage: `url("${src}")`,
-                            backgroundSize: `${loupeZoom * 100}%`,
-                            backgroundPosition: `${compareLoupe.nx * 100}% ${compareLoupe.ny * 100}%`,
-                            backgroundRepeat: "no-repeat",
-                            filter: pGraded
-                              ? `url(#${pFilterId}) brightness(1.15) contrast(1.06)`
-                              : "brightness(1.15) contrast(1.06)",
-                            boxShadow:
-                              "inset 0 0 26px 8px rgba(0,0,0,0.58), inset 0 0 0 1.5px rgba(8,8,10,0.95)",
+                            clipPath: `url(#${cmpClipId})`,
+                            WebkitClipPath: `url(#${cmpClipId})`,
                           }}
-                          className={`relative overflow-hidden bg-[#09090B] ${
-                            isCircle ? "rounded-full" : "rounded-[10px]"
-                          }`}
+                          className="absolute inset-0 overflow-hidden bg-[#0A0A0C]"
                         >
-                          <span
-                            className={`absolute rounded bg-black/65 px-1.5 py-0.5 font-mono text-[11px] text-white/85 backdrop-blur-sm ${
-                              isCircle ? "bottom-2 left-1/2 -translate-x-1/2" : "right-1.5 bottom-1.5"
-                            }`}
-                          >
-                            {loupeZoom.toFixed(1)}×
-                          </span>
+                          {(() => {
+                            const cmpHalf = loupeSize / 2;
+                            const cmpW = Math.max(120, compareLoupe.cardW - 24);
+                            const cmpH = Math.max(120, compareLoupe.cardH - 24);
+                            const cmpShiftX = -(compareLoupe.nx - 0.5) * cmpW * loupeZoom;
+                            const cmpShiftY = -(compareLoupe.ny - 0.5) * cmpH * loupeZoom;
+                            const cmpQuarter = p.rotation % 180 !== 0;
+                            const imgW = (cmpQuarter ? cmpH : cmpW) * loupeZoom;
+                            const imgH = (cmpQuarter ? cmpW : cmpH) * loupeZoom;
+                            return (
+                              <div
+                                style={{
+                                  position: "absolute",
+                                  left: cmpHalf,
+                                  top: cmpHalf,
+                                  transform: `translate3d(${cmpShiftX}px, ${cmpShiftY}px, 0)`,
+                                }}
+                              >
+                                <img
+                                  src={src}
+                                  alt=""
+                                  draggable={false}
+                                  style={{
+                                    width: imgW,
+                                    height: imgH,
+                                    maxWidth: "none",
+                                    maxHeight: "none",
+                                    objectFit: "contain",
+                                    transform: `translate(-50%, -50%) ${pTransform}`,
+                                    filter: pGraded ? `url(#${pFilterId})` : undefined,
+                                  }}
+                                />
+                              </div>
+                            );
+                          })()}
+                          <div
+                            style={{
+                              background:
+                                "radial-gradient(ellipse 72% 72% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.22) 86%, rgba(0,0,0,0.48) 100%)",
+                            }}
+                            className="pointer-events-none absolute inset-0"
+                          />
                         </div>
+
+                        <svg
+                          width={loupeSize}
+                          height={loupeSize}
+                          viewBox="0 0 284 284"
+                          className="pointer-events-none absolute inset-0"
+                          aria-hidden="true"
+                        >
+                          <path d={cmpInnerPath} fill="none" stroke="rgba(0,0,0,0.1)" strokeWidth="18" />
+                          <path d={cmpInnerPath} fill="none" stroke="rgba(0,0,0,0.16)" strokeWidth="9" />
+                          <path d={cmpInnerPath} fill="none" stroke="rgba(0,0,0,0.38)" strokeWidth="2.5" />
+                        </svg>
+
+                        <span className="pointer-events-none absolute right-3.5 bottom-3.5 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-white/80">
+                          {loupeZoom.toFixed(1)}×
+                        </span>
                       </div>
                     )}
 
@@ -3479,56 +3652,64 @@ export default function Workbench({
                 if (splitCompare === "side") {
                   return (
                     <div className="relative flex h-full w-full flex-col items-center justify-center gap-3">
-                      <div className="flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/90 p-1 text-[11px] shadow-lg backdrop-blur-md">
+                      <div className="flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-chrome)]/90 p-1 text-[11.5px] shadow-lg backdrop-blur-md">
                         <button
                           type="button"
                           onClick={() => setSplitCompare("curtain")}
-                          className="rounded-full px-2.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          className="rounded-full px-3 py-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
                           滑动对比
                         </button>
                         <button
                           type="button"
                           onClick={() => setSplitCompare("side")}
-                          className="rounded-full bg-[#0A84FF] px-2.5 py-0.5 font-medium text-white"
+                          className="rounded-full bg-[#0A84FF] px-3 py-1 font-medium text-white"
                         >
                           左右对比
                         </button>
                         <button
                           type="button"
                           onClick={() => setSplitCompare("off")}
-                          className="rounded-full px-2 py-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          className="rounded-full px-2.5 py-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         >
                           退出 Y
                         </button>
                       </div>
                       <div className="grid h-full w-full flex-1 grid-cols-2 gap-3 overflow-hidden">
-                        <div className="relative flex items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 p-3">
-                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white/85 backdrop-blur-sm">
-                            原片 · BEFORE
-                          </span>
-                          <img
-                            src={activeSrc}
-                            alt=""
-                            draggable={false}
-                            style={{ transform: `rotate(${activePhoto.rotation}deg)` }}
-                            className="max-h-full max-w-full object-contain"
-                          />
+                        <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/40">
+                          <div className="flex shrink-0 items-center border-b border-[var(--border-subtle)] px-3 py-2">
+                            <span className="rounded-md bg-black/65 px-2.5 py-[3px] font-sans text-[11px] leading-tight font-medium tracking-wide text-white/90">
+                              原片 · BEFORE
+                            </span>
+                          </div>
+                          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
+                            <img
+                              src={activeSrc}
+                              alt=""
+                              draggable={false}
+                              style={{ transform: `rotate(${activePhoto.rotation}deg)` }}
+                              className="max-h-full max-w-full object-contain"
+                            />
+                          </div>
                         </div>
-                        <div className="relative flex items-center justify-center overflow-hidden rounded-xl border border-[#0A84FF]/35 bg-[var(--bg-surface)]/40 p-3">
-                          <span className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white backdrop-blur-sm">
-                            调整后 · AFTER
-                          </span>
-                          <img
-                            src={activeSrc}
-                            alt=""
-                            draggable={false}
-                            style={{
-                              transform: `rotate(${activePhoto.rotation + activeEdit.straighten}deg) scale(${sScale * flipX}, ${sScale * flipY})`,
-                              filter: colorFilterUrl,
-                            }}
-                            className="max-h-full max-w-full object-contain"
-                          />
+                        <div className="flex flex-col overflow-hidden rounded-xl border border-[#0A84FF]/35 bg-[var(--bg-surface)]/40">
+                          <div className="flex shrink-0 items-center border-b border-[var(--border-subtle)] px-3 py-2">
+                            <span className="rounded-md bg-[#0A84FF]/90 px-2.5 py-[3px] font-sans text-[11px] leading-tight font-medium tracking-wide text-white">
+                              调整后 · AFTER
+                            </span>
+                          </div>
+                          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
+                            <img
+                              src={activeSrc}
+                              alt=""
+                              draggable={false}
+                              style={{
+                                transform: `rotate(${activePhoto.rotation + activeEdit.straighten}deg) scale(${sScale * flipX}, ${sScale * flipY})`,
+                                filter: colorFilterUrl,
+                              }}
+                              className="max-h-full max-w-full object-contain"
+                            />
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -3603,7 +3784,7 @@ export default function Workbench({
                           : inGeometryEdit
                           ? "default"
                           : loupeActive
-                          ? BLACK_ARROW_CURSOR
+                          ? "none"
                           : "default",
                       }}
                       className={`relative overflow-hidden rounded-sm shadow-2xl transition-[filter] duration-150 ${
@@ -3680,16 +3861,16 @@ export default function Workbench({
                               ↔
                             </div>
                           </div>
-                          <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white/85 backdrop-blur-sm">
+                          <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-black/75 px-2.5 py-[3px] font-sans text-[11px] leading-tight font-medium tracking-wide text-white/90 backdrop-blur-sm">
                             原片 · BEFORE
                           </div>
-                          <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-md bg-[#0A84FF]/85 px-2 py-0.5 font-mono text-[11px] tracking-wider text-white backdrop-blur-sm">
+                          <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-md bg-[#0A84FF]/90 px-2.5 py-[3px] font-sans text-[11px] leading-tight font-medium tracking-wide text-white backdrop-blur-sm">
                             调整后 · AFTER
                           </div>
                         </>
                       )}
                       {showBefore && splitCompare === "off" && (
-                        <div className="pointer-events-none absolute top-3 left-3 rounded-md bg-black/75 px-2.5 py-1 font-mono text-[11px] font-medium tracking-wider text-white/90 backdrop-blur-md">
+                        <div className="pointer-events-none absolute top-3 left-3 rounded-md bg-black/75 px-2.5 py-1 font-sans text-[11px] leading-tight font-medium tracking-wide text-white/90 backdrop-blur-md">
                           原片 · BEFORE
                         </div>
                       )}
@@ -3727,205 +3908,153 @@ export default function Workbench({
             )}
 
             {loupeActive && loupePos.visible && activeSrc && loupePos.imgW > 0 && (() => {
-              const boxSize = 256;
-              const isCircle = loupeShape === "circle";
-              const framePad = isCircle ? 17 : 15;
-              const totalSize = boxSize + framePad * 2;
-              const radius = totalSize / 2;
-              const half = boxSize / 2;
+              const size = 284;
+              const half = size / 2;
               const isQuarterTurn = activePhoto.rotation % 180 !== 0;
-              const baseW = imgBox.w || loupePos.imgW;
-              const baseH = imgBox.h || loupePos.imgH;
+              const rect = loupeFrameRectRef.current;
+              const rectW = rect && rect.width > 0 ? rect.width : loupePos.imgW;
+              const rectH = rect && rect.height > 0 ? rect.height : loupePos.imgH;
+              const baseW = imgBox.w || rectW;
+              const baseH = imgBox.h || rectH;
               const effectiveZoom = Math.max(loupeZoom, stageZoom * 1.5);
+              loupeMetricsRef.current = { baseW, baseH, effectiveZoom };
               const unrotW = isQuarterTurn ? baseH : baseW;
               const unrotH = isQuarterTurn ? baseW : baseH;
-              const nx = loupePos.relX / Math.max(1, loupePos.imgW);
-              const ny = loupePos.relY / Math.max(1, loupePos.imgH);
-              const dx = (nx - 0.5) * baseW;
-              const dy = (ny - 0.5) * baseH;
-              const shiftX = -dx * effectiveZoom;
-              const shiftY = -dy * effectiveZoom;
 
-              const gap = isCircle ? 4 : 8;
-              const margin = 12;
-              const topSafe = 54;
-              const hyst = 16;
+              const rawCx = loupeClientRef.current.x || loupePos.clientX;
+              const rawCy = loupeClientRef.current.y || loupePos.clientY;
+              const clientX = rect ? Math.min(rect.right, Math.max(rect.left, rawCx)) : rawCx;
+              const clientY = rect ? Math.min(rect.bottom, Math.max(rect.top, rawCy)) : rawCy;
+              const relX = rect ? clientX - rect.left : loupePos.relX;
+              const relY = rect ? clientY - rect.top : loupePos.relY;
+              const nx = relX / Math.max(1, rectW);
+              const ny = relY / Math.max(1, rectH);
+              const shiftX = -(nx - 0.5) * baseW * effectiveZoom;
+              const shiftY = -(ny - 0.5) * baseH * effectiveZoom;
+
+              const margin = 10;
+              const topSafe = 50;
               const vw = window.innerWidth;
               const vh = window.innerHeight;
-              const diagReach = isCircle ? (radius + gap) * Math.SQRT1_2 + radius : gap + totalSize;
-
-              let flipX = loupeFlipRef.current.x;
-              if (!flipX) {
-                if (loupePos.clientX + diagReach + margin > vw && loupePos.clientX - diagReach >= margin) {
-                  flipX = true;
-                }
-              } else {
-                if (loupePos.clientX - diagReach < margin || loupePos.clientX + diagReach + margin + hyst < vw) {
-                  flipX = false;
-                }
-              }
-
-              let flipY = loupeFlipRef.current.y;
-              if (!flipY) {
-                if (loupePos.clientY + diagReach + margin > vh && loupePos.clientY - diagReach >= topSafe) {
-                  flipY = true;
-                }
-              } else {
-                if (loupePos.clientY - diagReach < topSafe || loupePos.clientY + diagReach + margin + hyst < vh) {
-                  flipY = false;
-                }
-              }
+              const flipX = clientX + size + margin > vw && clientX - size >= margin;
+              const flipY = clientY + size + margin > vh && clientY - size >= topSafe;
               loupeFlipRef.current = { x: flipX, y: flipY };
 
-              const rawLeft = isCircle
-                ? loupePos.clientX + (flipX ? -1 : 1) * (radius + gap) * Math.SQRT1_2 - radius
-                : flipX
-                ? loupePos.clientX - gap - totalSize
-                : loupePos.clientX + gap;
-              const rawTop = isCircle
-                ? loupePos.clientY + (flipY ? -1 : 1) * (radius + gap) * Math.SQRT1_2 - radius
-                : flipY
-                ? loupePos.clientY - gap - totalSize
-                : loupePos.clientY + gap;
-              const left = Math.min(vw - totalSize - margin, Math.max(margin, rawLeft));
-              const top = Math.min(vh - totalSize - margin, Math.max(topSafe, rawTop));
+              const rawLeft = flipX ? clientX - size : clientX;
+              const rawTop = flipY ? clientY - size : clientY;
+              const left = Math.min(vw - size - margin, Math.max(margin, rawLeft));
+              const top = Math.min(vh - size - margin, Math.max(topSafe, rawTop));
 
-              const outerRadius = isCircle ? "rounded-full" : "rounded-[20px]";
-              const innerRadius = isCircle ? "rounded-full" : "rounded-[10px]";
+              const outerPath =
+                "M 1,1 C 14,5 28,5 46,4 Q 142,-1 246,5 C 266,6 277,12 279,28 Q 285,142 279,256 C 277,272 269,278 252,279 Q 142,285 32,279 C 16,278 7,270 5,252 Q -1,142 4,46 C 5,28 5,14 1,1 Z";
+              const innerPath =
+                "M 42,10 Q 142,5 242,10 C 262,11 273,22 274,42 Q 279,142 274,242 C 273,262 262,273 242,274 Q 142,279 42,274 C 22,273 11,262 10,242 Q 5,142 10,42 C 11,22 22,11 42,10 Z";
 
               return (
                 <div
+                  ref={loupeRootRef}
                   style={{
-                    left,
-                    top,
-                    width: totalSize,
-                    height: totalSize,
-                    padding: framePad,
-                    background: isCircle
-                      ? "linear-gradient(135deg, #36363d 0%, #19191e 48%, #28282f 100%)"
-                      : "linear-gradient(145deg, #2d2d33 0%, #17171b 52%, #222228 100%)",
-                    boxShadow:
-                      "0 26px 60px rgba(0,0,0,0.86), 0 0 0 1px rgba(255,255,255,0.18), inset 0 1.5px 2px rgba(255,255,255,0.2), inset 0 -1.5px 3px rgba(0,0,0,0.65)",
+                    left: 0,
+                    top: 0,
+                    width: size,
+                    height: size,
+                    transform: `translate3d(${left}px, ${top}px, 0)`,
+                    willChange: "transform",
                   }}
-                  className={`pointer-events-none fixed z-40 ${outerRadius}`}
+                  className="pointer-events-none fixed z-40"
                 >
+                  <svg
+                    ref={loupeFrameSvgRef}
+                    width={size}
+                    height={size}
+                    viewBox={`0 0 ${size} ${size}`}
+                    style={{
+                      transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`,
+                      willChange: "transform",
+                    }}
+                    className="pointer-events-none absolute inset-0"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <clipPath id="flimini-bridge-loupe-clip">
+                        <path d={innerPath} />
+                      </clipPath>
+                    </defs>
+                    <path d={outerPath} fill="rgba(0,0,0,0.28)" transform="translate(0, 5)" />
+                    <path d={outerPath} fill="#08080A" />
+                  </svg>
+
                   <div
                     style={{
-                      width: boxSize,
-                      height: boxSize,
-                      boxShadow:
-                        "inset 0 0 0 1.5px rgba(8,8,10,0.98), inset 0 0 28px rgba(0,0,0,0.78)",
+                      clipPath: "url(#flimini-bridge-loupe-clip)",
+                      WebkitClipPath: "url(#flimini-bridge-loupe-clip)",
                     }}
-                    className={`relative overflow-hidden bg-[#09090B] ${innerRadius}`}
+                    className="absolute inset-0 overflow-hidden bg-[#0A0A0C]"
                   >
-                    {barrelMapUrl && (
-                      <svg className="pointer-events-none absolute h-0 w-0" aria-hidden="true">
-                        <defs>
-                          <filter
-                            id="flimini-loupe-distort"
-                            x="-5%"
-                            y="-5%"
-                            width="110%"
-                            height="110%"
-                            colorInterpolationFilters="sRGB"
-                          >
-                            <feImage
-                              href={barrelMapUrl}
-                              result="dispMap"
-                              x="0"
-                              y="0"
-                              width={boxSize}
-                              height={boxSize}
-                              preserveAspectRatio="none"
-                            />
-                            <feDisplacementMap
-                              in="SourceGraphic"
-                              in2="dispMap"
-                              scale="22"
-                              xChannelSelector="R"
-                              yChannelSelector="G"
-                            />
-                          </filter>
-                        </defs>
-                      </svg>
-                    )}
-
                     <div
+                      ref={loupeImgWrapRef}
                       style={{
                         position: "absolute",
-                        inset: 0,
-                        filter: barrelMapUrl ? "url(#flimini-loupe-distort)" : undefined,
+                        left: half,
+                        top: half,
+                        transform: `translate3d(${shiftX}px, ${shiftY}px, 0)`,
+                        willChange: "transform",
                       }}
                     >
-                      <div
+                      <img
+                        src={activeSrc}
+                        alt=""
+                        draggable={false}
                         style={{
-                          position: "absolute",
-                          left: half,
-                          top: half,
-                          transform: `translate(${shiftX}px, ${shiftY}px)`,
+                          width: unrotW * effectiveZoom,
+                          height: unrotH * effectiveZoom,
+                          maxWidth: "none",
+                          maxHeight: "none",
+                          transform: `translate(-50%, -50%) rotate(${activePhoto.rotation}deg) scale(${showBefore || negSampling ? 1 : activeEdit.flipH ? -1 : 1}, ${showBefore || negSampling ? 1 : activeEdit.flipV ? -1 : 1})`,
+                          filter:
+                            !showBefore && !negSampling && hasColorEdits(activeEdit)
+                              ? "url(#flimini-grade-main)"
+                              : undefined,
                         }}
-                      >
-                        <img
-                          src={activeSrc}
-                          alt=""
-                          draggable={false}
-                          style={{
-                            width: unrotW * effectiveZoom,
-                            height: unrotH * effectiveZoom,
-                            maxWidth: "none",
-                            maxHeight: "none",
-                            transform: `translate(-50%, -50%) rotate(${activePhoto.rotation}deg) scale(${showBefore || negSampling ? 1 : activeEdit.flipH ? -1 : 1}, ${showBefore || negSampling ? 1 : activeEdit.flipV ? -1 : 1})`,
-                            filter:
-                              !showBefore && !negSampling && hasColorEdits(activeEdit)
-                                ? "url(#flimini-grade-main) brightness(1.15) contrast(1.06)"
-                                : "brightness(1.15) contrast(1.06)",
-                          }}
-                        />
-                      </div>
+                      />
                     </div>
-
-                    <div
-                      style={{
-                        boxShadow:
-                          "inset 0 0 28px 9px rgba(0,0,0,0.54), inset 2px 0 8px rgba(90,210,255,0.12), inset -2px 0 8px rgba(255,150,90,0.1)",
-                        backdropFilter: "blur(1.2px)",
-                        WebkitMaskImage: isCircle
-                          ? "radial-gradient(circle 50% at 50% 50%, transparent 66%, black 100%)"
-                          : "radial-gradient(ellipse 74% 74% at 50% 50%, transparent 64%, black 100%)",
-                        maskImage: isCircle
-                          ? "radial-gradient(circle 50% at 50% 50%, transparent 66%, black 100%)"
-                          : "radial-gradient(ellipse 74% 74% at 50% 50%, transparent 64%, black 100%)",
-                      }}
-                      className={`pointer-events-none absolute inset-0 ${innerRadius}`}
-                    />
-
-                    <div
-                      style={{
-                        background: isCircle
-                          ? "radial-gradient(circle 50% at 50% 50%, rgba(0,0,0,0) 56%, rgba(0,0,0,0.28) 82%, rgba(0,0,0,0.72) 100%)"
-                          : "radial-gradient(ellipse 74% 74% at 50% 50%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.28) 78%, rgba(0,0,0,0.74) 100%)",
-                      }}
-                      className={`pointer-events-none absolute inset-0 ${innerRadius}`}
-                    />
 
                     <div
                       style={{
                         background:
-                          "linear-gradient(135deg, rgba(165,220,255,0.12) 0%, rgba(255,255,255,0) 30%, rgba(255,255,255,0) 74%, rgba(195,145,255,0.1) 100%)",
+                          "radial-gradient(ellipse 72% 72% at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.22) 86%, rgba(0,0,0,0.48) 100%)",
                       }}
-                      className={`pointer-events-none absolute inset-0 ${innerRadius}`}
+                      className="pointer-events-none absolute inset-0"
                     />
-
-                    <div
-                      className={`pointer-events-none absolute ${
-                        isCircle ? "bottom-2.5 left-1/2 -translate-x-1/2" : "right-2 bottom-2"
-                      }`}
-                    >
-                      <span className="rounded-md bg-black/65 px-2 py-0.5 font-mono text-[11px] tracking-[0.1em] text-white/80 backdrop-blur-sm">
-                        {loupeZoom.toFixed(1)}×
-                      </span>
-                    </div>
                   </div>
+
+                  <svg
+                    width={size}
+                    height={size}
+                    viewBox={`0 0 ${size} ${size}`}
+                    className="pointer-events-none absolute inset-0"
+                    aria-hidden="true"
+                  >
+                    <g clipPath="url(#flimini-bridge-loupe-clip)">
+                      <path d={innerPath} fill="none" stroke="rgba(0,0,0,0.08)" strokeWidth="22" />
+                      <path d={innerPath} fill="none" stroke="rgba(0,0,0,0.12)" strokeWidth="14" />
+                      <path d={innerPath} fill="none" stroke="rgba(0,0,0,0.18)" strokeWidth="7" />
+                      <path d={innerPath} fill="none" stroke="rgba(0,0,0,0.38)" strokeWidth="2.5" />
+                    </g>
+                  </svg>
+
+                  <span
+                    ref={loupeBadgeRef}
+                    style={{
+                      top: flipY ? "14px" : "auto",
+                      bottom: flipY ? "auto" : "14px",
+                      left: flipX ? "14px" : "auto",
+                      right: flipX ? "auto" : "14px",
+                    }}
+                    className="pointer-events-none absolute rounded bg-black/65 px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-white/80"
+                  >
+                    {loupeZoom.toFixed(1)}×
+                  </span>
                 </div>
               );
             })()}
@@ -3950,7 +4079,11 @@ export default function Workbench({
       </main>
 
       {!immersive && editOpen && activePhoto && (
-        <div className="relative flex shrink-0">
+        <div
+          className={`relative flex shrink-0 transition-opacity duration-300 ${
+            lightsOut ? "opacity-10 hover:opacity-100" : "opacity-100"
+          }`}
+        >
           <div
             onPointerDown={startPanelResize(
               "x",
@@ -4266,44 +4399,6 @@ export default function Workbench({
                     )}
                   </>
                 )}
-                <div className="flex shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-                  <button
-                    type="button"
-                    title="方形放大镜"
-                    onClick={() => {
-                      setLoupeShape("square");
-                      try {
-                        localStorage.setItem("flimini.loupeShape", "square");
-                      } catch {}
-                    }}
-                    className={`flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] transition ${
-                      loupeShape === "square"
-                        ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-current" />
-                    <span className="hidden lg:inline">方镜</span>
-                  </button>
-                  <button
-                    type="button"
-                    title="圆形放大镜"
-                    onClick={() => {
-                      setLoupeShape("circle");
-                      try {
-                        localStorage.setItem("flimini.loupeShape", "circle");
-                      } catch {}
-                    }}
-                    className={`flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] transition ${
-                      loupeShape === "circle"
-                        ? "bg-[var(--active-bg)] text-[var(--text-primary)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-current" />
-                    <span className="hidden lg:inline">圆镜</span>
-                  </button>
-                </div>
               </>
             )}
           </div>

@@ -4,7 +4,6 @@ export interface AppSettings {
   defaultSidebarOpen: boolean;
   defaultBottomPanel: boolean;
   autoAdvance: boolean;
-  loupeShape: "square" | "circle";
   defaultLoupeZoom: 2.5 | 4 | 6 | 8;
   slideshowIntervalSec: 2 | 3 | 4 | 5;
   projectorStyle: ProjectorStyle;
@@ -20,7 +19,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultSidebarOpen: true,
   defaultBottomPanel: true,
   autoAdvance: true,
-  loupeShape: "square",
   defaultLoupeZoom: 4,
   slideshowIntervalSec: 3,
   projectorStyle: "carousel",
@@ -39,7 +37,6 @@ export function loadAppSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<AppSettings>) : {};
     const legacyAuto = localStorage.getItem("flimini.autoAdvance");
-    const legacyShape = localStorage.getItem("flimini.loupeShape");
     return {
       ...DEFAULT_APP_SETTINGS,
       ...parsed,
@@ -47,12 +44,6 @@ export function loadAppSettings(): AppSettings {
         parsed.autoAdvance !== undefined
           ? parsed.autoAdvance
           : legacyAuto === "1",
-      loupeShape:
-        parsed.loupeShape !== undefined
-          ? parsed.loupeShape
-          : legacyShape === "circle"
-            ? "circle"
-            : "square",
     };
   } catch {
     return { ...DEFAULT_APP_SETTINGS };
@@ -63,7 +54,6 @@ export function saveAppSettings(next: AppSettings): void {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     localStorage.setItem("flimini.autoAdvance", next.autoAdvance ? "1" : "0");
-    localStorage.setItem("flimini.loupeShape", next.loupeShape);
   } catch {
     // ignore storage errors
   }

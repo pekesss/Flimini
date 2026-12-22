@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@theme {
+  --font-mono: "FliminiMono", ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Microsoft YaHei UI", "PingFang SC", sans-serif;
+}
+
 @font-face {
   font-family: "FliminiSans";
   src: url("/fonts/IBMPlexSans-Regular.ttf") format("truetype");

@@ -537,13 +537,13 @@ export default function SlideshowOverlay({
       </div>
 
       {!osFullscreen && (
-        <div className="relative shrink-0 border-t border-white/[0.08] bg-[#0E0E11]/95 px-4 pt-5 pb-3">
-          <div className="pointer-events-none absolute top-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 text-[11px] tracking-[0.14em] text-[#8E8E93] uppercase">
+        <div className="relative flex shrink-0 flex-col border-t border-white/[0.08] bg-[#0E0E11]/95 px-4 pt-3 pb-3">
+          <div className="pointer-events-none mb-2 flex items-center justify-center gap-1.5 text-[11px] tracking-[0.14em] text-[#8E8E93] uppercase">
             <span className="h-1.5 w-1.5 rounded-full bg-[#E8A849]" />
             片门过片槽 · 点击任意幻灯片送入片门
           </div>
 
-          <div className="flex items-end gap-2.5 overflow-x-auto px-4 pt-4 pb-1">
+          <div className="flex items-end gap-3 overflow-x-auto px-4 pt-4 pb-1.5">
             {photos.map((p, idx) => {
               const isCurrent = idx === index;
               const thumbSrc = p.thumbPath ? convertFileSrc(p.thumbPath) : null;
@@ -553,17 +553,17 @@ export default function SlideshowOverlay({
                   ref={isCurrent ? activeTrayRef : null}
                   type="button"
                   onClick={() => feedSlide(idx)}
-                  className={`group relative flex h-[76px] w-[76px] shrink-0 flex-col items-center justify-between rounded-[4px] border p-1.5 transition-all duration-300 ease-out ${
+                  className={`group relative flex h-[84px] w-[80px] shrink-0 flex-col items-center justify-between rounded-[5px] border px-2 py-1.5 transition-all duration-300 ease-out ${
                     isCurrent && (bootPhase === "feeding" || bootPhase === "ready")
-                      ? "-translate-y-3.5 scale-[1.07] border-[#E8A849] bg-[#EFECE3] shadow-[0_14px_30px_rgba(232,168,73,0.28)]"
-                      : "border-[#C8C3B6]/40 bg-[#DFDBD0]/90 opacity-75 hover:-translate-y-1.5 hover:opacity-100"
+                      ? "-translate-y-2.5 scale-[1.05] border-[#E8A849] bg-[#EFECE3] shadow-[0_12px_26px_rgba(232,168,73,0.26)]"
+                      : "border-[#C8C3B6]/40 bg-[#DFDBD0]/90 opacity-75 hover:-translate-y-1 hover:opacity-100"
                   }`}
                 >
-                  <div className="flex w-full items-center justify-between px-0.5 font-mono text-[7.5px] font-semibold text-[#5A564D]">
+                  <div className="flex w-full items-center justify-between font-mono text-[8.5px] leading-none font-semibold text-[#5A564D]">
                     <span>{String(p.frameIndex).padStart(2, "0")}</span>
                     <span>{style === "hasselblad" ? "6×6" : "35"}</span>
                   </div>
-                  <div className="relative flex h-[46px] w-[46px] items-center justify-center overflow-hidden rounded-[1.5px] bg-[#0B0B0D] ring-1 ring-black/25">
+                  <div className="relative my-0.5 flex h-[48px] w-[48px] items-center justify-center overflow-hidden rounded-[2px] bg-[#0B0B0D] ring-1 ring-black/25">
                     {thumbSrc && (
                       <img
                         src={thumbSrc}

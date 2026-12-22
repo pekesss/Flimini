@@ -59,7 +59,8 @@ const SHORTCUTS_LIST = [
   { group: "选片与标记", key: "P / X / U", desc: "精选 / 未选 / 清除标记（待选）" },
   { group: "选片与标记", key: "1 ~ 5 / 0", desc: "打 1～5 星 / 清除星级" },
   { group: "选片与标记", key: "Ctrl / Shift + 点击", desc: "底片带多选 / 区间连选" },
-  { group: "看图视图", key: "左键长按 / Space", desc: "放大镜查焦点（滚轮调倍率）" },
+  { group: "看图视图", key: "左键长按", desc: "观片器查焦点（滚轮调倍率）" },
+  { group: "看图视图", key: "Ctrl + 滚轮 / Space + 左键", desc: "缩放画布 / 抓手拖动平移" },
   { group: "看图视图", key: "G / C / Y", desc: "网格视图 / 多图对比 / 原图前后对比" },
   { group: "看图视图", key: "O / S / F", desc: "聚焦视图 / 幻灯机放映 / 全屏看图" },
   { group: "编辑与导出", key: "L / R / \\", desc: "逆时针旋转 / 顺时针旋转 / 按住对比原片" },
@@ -351,34 +352,6 @@ export default function SettingsModal({
                       checked={settings.autoAdvance}
                       onChange={(v) => update("autoAdvance", v)}
                     />
-                  </SettingRow>
-                )}
-                {matches("放大镜 观片镜 方形 圆形 loupe shape") && (
-                  <SettingRow
-                    title="放大镜外观形状"
-                    desc="按住左键或 Space 查焦点时使用的取景镜框样式。"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      {(
-                        [
-                          { id: "square", label: "方形镜框" },
-                          { id: "circle", label: "圆形镜框" },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => update("loupeShape", opt.id)}
-                          className={`rounded-lg border px-3 py-1 text-[11.5px] transition ${
-                            settings.loupeShape === opt.id
-                              ? "border-[#0A84FF] bg-[#0A84FF]/18 text-white"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
                   </SettingRow>
                 )}
                 {matches("放大镜 倍率 缩放 zoom loupe") && (

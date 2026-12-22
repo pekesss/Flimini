@@ -1245,7 +1245,7 @@ export default function App() {
                               <div
                                 key={roll.id}
                                 onClick={() => setOpenRollId(roll.id)}
-                                className="group flex cursor-pointer items-center gap-3 px-3 py-2 transition hover:bg-[var(--hover-bg)]"
+                                className="group flex cursor-pointer items-center gap-3.5 px-3.5 py-2.5 transition hover:bg-[var(--hover-bg)]"
                               >
                                 <div className="relative h-9 w-12 shrink-0 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
                                   {thumb ? (
@@ -1289,7 +1289,7 @@ export default function App() {
                                   {isPending ? "—" : `${roll.pickedCount}/${roll.totalPhotos}`}
                                 </span>
                                 <span
-                                  className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                  className={`shrink-0 rounded-md border px-2.5 py-[3px] text-[11px] leading-tight font-medium ${
                                     isTemp
                                       ? "border-[#0A84FF]/35 bg-[#0A84FF]/12 text-[#0A84FF]"
                                       : isPending
@@ -1383,7 +1383,7 @@ export default function App() {
                                   <Trash2 className="h-3 w-3" />
                                 </button>
                               </div>
-                              <div className="flex flex-col gap-0.5 p-2.5">
+                              <div className="flex flex-col gap-1 p-3">
                                 <div className="truncate text-[12px] font-medium text-[var(--text-primary)]">
                                   {roll.title}
                                 </div>
@@ -1484,7 +1484,7 @@ export default function App() {
                                     </p>
                                   </div>
                                   <span
-                                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                    className={`shrink-0 rounded-md border px-2.5 py-[3px] text-[11px] leading-tight font-medium ${
                                       isTemp
                                         ? "border-[#0A84FF]/35 bg-[#0A84FF]/12 text-[#0A84FF]"
                                         : isPending

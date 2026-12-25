@@ -1058,7 +1058,7 @@ export default function LightTableModal({
         <div className="flex min-w-0 items-center gap-3">
           <Scissors className="h-4 w-4 shrink-0 text-[#E8A849]" strokeWidth={1.7} />
           <span className="truncate text-[13.5px] font-semibold tracking-tight text-[#F2F2F5]">
-            灯箱剪片 · {roll.title}
+            观片台 · {roll.title}
           </span>
           <span className="rounded-md border border-white/[0.09] bg-white/[0.04] px-2 py-[3px] font-mono text-[11px] leading-tight text-[#A1A1AA] tabular-nums">
             已剪 {cutIndex} / {photos.length}
@@ -1380,7 +1380,7 @@ export default function LightTableModal({
                       {photos.length} 张底片全部裁切完成
                     </div>
                     <p className="mt-1.5 text-[12px] text-[#8E8E93]">
-                      去右侧网格选择要摆上灯箱的底片，或直接进入观片台开灯看片
+                      去右侧网格选择要摆上观片台的底片，或直接进入观片台开灯看片
                     </p>
                     <button
                       type="button"
@@ -1391,7 +1391,7 @@ export default function LightTableModal({
                       className="mt-5 flex h-9 items-center gap-2 rounded-full bg-[#E8A849] px-5 text-[12.5px] font-semibold text-[#0B0B0D] shadow-md transition hover:bg-[#F2BA63]"
                     >
                       <Sun className="h-4 w-4" />
-                      进入灯箱观片台
+                      进入观片台
                     </button>
                   </div>
                 )}
@@ -1516,10 +1516,10 @@ export default function LightTableModal({
                         lightOn ? "text-[#18181B]" : "text-[#D1D1D6]"
                       }`}
                     >
-                      灯箱台面还是空的
+                      观片台台面还是空的
                     </div>
                     <p className="mt-1 text-[12px]">
-                      请在右侧网格中点击已剪好的底片放上灯箱，或点击「全部放上」
+                      请在右侧网格中点击已剪好的底片放上观片台，或点击「全部放上」
                     </p>
                   </div>
                 ) : (
@@ -1554,7 +1554,7 @@ export default function LightTableModal({
                 {!lightOn && tablePhotos.length > 0 && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
                     <span className="rounded-full border border-white/[0.14] bg-black/75 px-3.5 py-1.5 text-[11.5px] text-[#E5E5EA] shadow-lg">
-                      底片已摆好 · 点击下方电源开关点亮灯箱
+                      底片已摆好 · 点击下方电源开关点亮观片台
                     </span>
                   </div>
                 )}
@@ -1571,7 +1571,7 @@ export default function LightTableModal({
                   }`}
                 >
                   <Power className="h-3.5 w-3.5" strokeWidth={2.2} />
-                  <span>{lightOn ? "关闭灯箱" : "开启灯箱"}</span>
+                  <span>{lightOn ? "关闭观片台" : "开启观片台"}</span>
                   <span
                     className={`h-2 w-2 rounded-full transition-all ${
                       lightOn

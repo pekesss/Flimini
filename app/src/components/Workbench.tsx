@@ -2424,8 +2424,8 @@ export default function Workbench({
       {
         id: "wb-light-table",
         group: "创作",
-        label: "灯箱剪片",
-        keywords: "light table cutter film 剪片 灯箱 观片台",
+        label: "观片台",
+        keywords: "light table cutter film 剪片 观片台 灯箱",
         run: () => {
           if (filteredPhotos.length > 0) setShowLightTable(true);
         },
@@ -3218,7 +3218,7 @@ export default function Workbench({
               className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--hover-bg)] disabled:opacity-40"
             >
               <Scissors className="h-3.5 w-3.5 shrink-0 text-[#F0B45A]" strokeWidth={1.6} />
-              <span className="truncate">灯箱剪片</span>
+              <span className="truncate">观片台</span>
             </button>
           </div>
         </aside>

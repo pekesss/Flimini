@@ -37,6 +37,7 @@ import WindowControls from "./components/WindowControls";
 import ThemeSwitcher from "./components/ThemeSwitcher";
 import SettingsModal, { SettingsTab } from "./components/SettingsModal";
 import CommandPalette, { PaletteCommand } from "./components/CommandPalette";
+import WelcomeGuideModal from "./components/WelcomeGuideModal";
 import { FilmCanisterIcon } from "./components/FliminiIcons";
 import { applyTheme, loadSavedTheme, THEME_PRESETS, ThemeId } from "./theme";
 import { AppSettings, loadAppSettings, saveAppSettings } from "./settings";
@@ -83,6 +84,19 @@ export default function App() {
   const [libraryConfig, setLibraryConfig] = useState<LibraryConfig | null>(null);
   const [showLibraryModal, setShowLibraryModal] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const [showWelcomeGuide, setShowWelcomeGuide] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("flimini.welcomeGuideSeen.v1") !== "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleCloseWelcomeGuide = useCallback(() => {
+    setShowWelcomeGuide(false);
+    try {
+      localStorage.setItem("flimini.welcomeGuideSeen.v1", "1");
+    } catch {}
+  }, []);
   const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => loadAppSettings().defaultSidebarOpen);
   const [homeSidebarWidth, setHomeSidebarWidth] = useState<number>(() => {
@@ -353,7 +367,7 @@ export default function App() {
       },
     });
     await refreshRolls();
-    showToast(`已一键纳管总库中既有的 ${folders.length} 个项目`);
+    showToast(`已导入总库中的 ${folders.length} 个项目`);
   };
 
   const handleDeleteRoll = (roll: RollSummary) => {
@@ -468,7 +482,7 @@ export default function App() {
         return;
       }
       if (e.key === "Escape" && !openRollId && !openCollectionId) {
-        if (paletteOpen || settingsTab !== null) return;
+        if (paletteOpen || settingsTab !== null || showWelcomeGuide) return;
         if (confirmAction) {
           e.preventDefault();
           setConfirmAction(null);
@@ -494,6 +508,7 @@ export default function App() {
     openCollectionId,
     paletteOpen,
     settingsTab,
+    showWelcomeGuide,
     confirmAction,
     importState,
     showNewRoll,
@@ -591,6 +606,13 @@ export default function App() {
     }
 
     list.push(
+      {
+        id: "open-welcome-guide",
+        group: "系统",
+        label: "功能导览（快速了解核心工作流）",
+        keywords: "welcome guide intro help 介绍 导览 新手 欢迎",
+        run: () => setShowWelcomeGuide(true),
+      },
       {
         id: "open-settings",
         group: "系统",
@@ -744,7 +766,7 @@ export default function App() {
           onOpenPalette={() => setPaletteOpen(true)}
           onRegisterCommands={setWbPaletteCommands}
           onRollUpdated={refreshRolls}
-          externalModalOpen={paletteOpen || settingsTab !== null}
+          externalModalOpen={paletteOpen || settingsTab !== null || showWelcomeGuide}
           refreshTick={rollRefreshKey}
         />
         {dragOverlay}
@@ -769,9 +791,13 @@ export default function App() {
               showToast(`胶片总库已设为：${root}`);
             }}
             onImportDiscovered={handleImportDiscoveredInLibrary}
+            onOpenWelcomeGuide={() => setShowWelcomeGuide(true)}
             coreVersion={coreStatus?.version ?? "0.1.0"}
             onClose={() => setSettingsTab(null)}
           />
+        )}
+        {showWelcomeGuide && !showLibraryModal && (
+          <WelcomeGuideModal onClose={handleCloseWelcomeGuide} />
         )}
       </>
     );
@@ -824,7 +850,7 @@ export default function App() {
           onOpenPalette={() => setPaletteOpen(true)}
           onRegisterCommands={setWbPaletteCommands}
           onRollUpdated={refreshRolls}
-          externalModalOpen={paletteOpen || settingsTab !== null}
+          externalModalOpen={paletteOpen || settingsTab !== null || showWelcomeGuide}
         />
         {dragOverlay}
         {toast && (
@@ -848,9 +874,13 @@ export default function App() {
               showToast(`胶片总库已设为：${root}`);
             }}
             onImportDiscovered={handleImportDiscoveredInLibrary}
+            onOpenWelcomeGuide={() => setShowWelcomeGuide(true)}
             coreVersion={coreStatus?.version ?? "0.1.0"}
             onClose={() => setSettingsTab(null)}
           />
+        )}
+        {showWelcomeGuide && !showLibraryModal && (
+          <WelcomeGuideModal onClose={handleCloseWelcomeGuide} />
         )}
       </>
     );
@@ -1760,9 +1790,14 @@ export default function App() {
             showToast(`胶片总库已设为：${root}`);
           }}
           onImportDiscovered={handleImportDiscoveredInLibrary}
+          onOpenWelcomeGuide={() => setShowWelcomeGuide(true)}
           coreVersion={coreStatus?.version ?? "0.1.0"}
           onClose={() => setSettingsTab(null)}
         />
+      )}
+
+      {showWelcomeGuide && !showLibraryModal && (
+        <WelcomeGuideModal onClose={handleCloseWelcomeGuide} />
       )}
 
       {dragOverlay}

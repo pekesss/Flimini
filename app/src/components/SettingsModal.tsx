@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  BookOpen,
   Download,
   Eye,
   FolderOpen,
@@ -36,6 +37,7 @@ interface SettingsModalProps {
   libraryConfig: LibraryConfig | null;
   onLibraryRootSaved: (newRoot: string) => void;
   onImportDiscovered?: (folders: FolderInspectResult[]) => Promise<void>;
+  onOpenWelcomeGuide?: () => void;
   coreVersion?: string;
   onClose: () => void;
 }
@@ -130,6 +132,7 @@ export default function SettingsModal({
   libraryConfig,
   onLibraryRootSaved,
   onImportDiscovered,
+  onOpenWelcomeGuide,
   coreVersion = "0.1.0",
   onClose,
 }: SettingsModalProps) {
@@ -654,28 +657,43 @@ export default function SettingsModal({
               </section>
             )}
 
-            {showSection("about") && matches("关于 版本 开源 许可 隐私 about license") && (
+            {showSection("about") && matches("关于 版本 开源 许可 隐私 导览 介绍 about license guide welcome") && (
               <section className="space-y-4">
                 <h3 className="text-[11px] font-semibold tracking-[0.1em] text-[var(--text-muted)] uppercase">
                   关于与开源许可
                 </h3>
-                <div className="flex items-center gap-3.5">
-                  <img
-                    src="/flimini-mark.svg"
-                    alt="Flimini"
-                    className="h-12 w-12 rounded-xl border border-[var(--border-subtle)] bg-[#111114] p-1 shadow-md"
-                  />
-                  <div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-[17px] font-semibold text-[var(--text-primary)]">Flimini</span>
-                      <span className="rounded bg-[var(--active-bg)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
-                        v{coreVersion}
-                      </span>
+                <div className="flex items-center justify-between gap-3.5">
+                  <div className="flex items-center gap-3.5">
+                    <img
+                      src="/flimini-mark.svg"
+                      alt="Flimini"
+                      className="h-12 w-12 rounded-xl border border-[var(--border-subtle)] bg-[#111114] p-1 shadow-md"
+                    />
+                    <div>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-[17px] font-semibold text-[var(--text-primary)]">Flimini</span>
+                        <span className="rounded bg-[var(--active-bg)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                          v{coreVersion}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                        本地胶片选片、修图、印样与排版工具
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      本地胶片选片、修图、印样与排版工具
-                    </p>
                   </div>
+                  {onOpenWelcomeGuide && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenWelcomeGuide();
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)]"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-[#0A84FF]" />
+                      功能导览
+                    </button>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 rounded-xl border border-[#30D158]/25 bg-[#30D158]/[0.06] p-3.5 text-[11.5px] text-[var(--text-secondary)]">

@@ -1342,8 +1342,8 @@ export default function Workbench({
         });
         setSyncNotice(
           res.sceneLabel
-            ? `已应用一键自动优化（${res.sceneLabel} · 支持 Ctrl+Z 撤销）`
-            : "已应用一键自动优化（支持 Ctrl+Z 撤销）"
+            ? `已应用自动优化（${res.sceneLabel} · 支持 Ctrl+Z 撤销）`
+            : "已应用自动优化（支持 Ctrl+Z 撤销）"
         );
         setTimeout(() => setSyncNotice(null), 2400);
       } catch (err) {
@@ -1436,14 +1436,14 @@ export default function Workbench({
           return next;
         });
         setOrientBanner({
-          message: `离线智能扶正完成：已自动转正 ${res.rotatedCount} / ${res.scanned} 张照片${skippedNote}`,
+          message: `方向校正完成：已转正 ${res.rotatedCount} / ${res.scanned} 张照片${skippedNote}`,
           undoItems: res.changes.map((c) => ({
             photoId: c.photoId,
             rotation: c.prevRotation,
           })),
         });
       } else if (res.failedCount >= res.scanned && res.scanned > 0) {
-        setOrientBanner({ message: `智能扶正未能检测任何照片${skippedNote}` });
+        setOrientBanner({ message: `未发现需要旋转的照片${skippedNote}` });
       } else if (res.failedCount > 0) {
         setOrientBanner({
           message: `已检测 ${res.scanned - res.failedCount} 张，方向均正确${skippedNote}`,
@@ -1454,7 +1454,7 @@ export default function Workbench({
         });
       }
     } catch (err) {
-      setOrientBanner({ message: `智能扶正失败：${String(err)}` });
+      setOrientBanner({ message: `方向校正失败：${String(err)}` });
     } finally {
       setOrientBusy(false);
       setOrientProgress(null);
@@ -1480,7 +1480,7 @@ export default function Workbench({
     });
     await loadPhotos();
     onRollUpdated();
-    setOrientBanner({ message: "已一键撤销本次批量扶正" });
+    setOrientBanner({ message: "已撤销本次旋转" });
   };
 
   const handleRelocateFolder = async (oldFolder: string) => {
@@ -2084,6 +2084,18 @@ export default function Workbench({
       .slice(0, 4);
   }, [compareIds, photos]);
 
+  useEffect(() => {
+    if (compareMode && comparePhotos.length < 2) {
+      setCompareMode(false);
+    }
+  }, [compareMode, comparePhotos.length]);
+
+  useEffect(() => {
+    if (negSampling && (!editOpen || editTab !== "color" || gridMode || compareMode)) {
+      setNegSampling(false);
+    }
+  }, [negSampling, editOpen, editTab, gridMode, compareMode]);
+
   const syncLoupeDom = useCallback(() => {
     const root = loupeRootRef.current;
     const imgWrap = loupeImgWrapRef.current;
@@ -2421,7 +2433,7 @@ export default function Workbench({
       {
         id: "wb-slideshow",
         group: "视图",
-        label: "60fps 全屏幻灯片放映",
+        label: "幻灯片放映",
         shortcut: "S",
         keywords: "slideshow play fullscreen",
         run: () => {
@@ -3284,71 +3296,7 @@ export default function Workbench({
         )}
         {negSampling && !immersive && (
           <div className="pointer-events-none absolute top-3 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#E8A849]/60 bg-black/85 px-4 py-1.5 text-[12px] font-medium text-[#F5D08A] shadow-xl backdrop-blur-md">
-            吸管采样模式：已临时还原原始负片，请点击底片边缘橙色片基（Esc 取消）
-          </div>
-        )}
-        {!immersive && selectedIds.size > 0 && (
-          <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3 py-1.5 text-[12px] shadow-2xl backdrop-blur-xl">
-            <span className="tabular-nums font-medium text-[#0A84FF]">
-              已选 {selectedIds.size} 张
-            </span>
-            <div className="mx-1 h-3.5 w-px bg-[var(--border-subtle)]" />
-            <button
-              type="button"
-              onClick={() => {
-                const targets = photos.filter((p) => selectedIds.has(p.id));
-                applyBatchPhotoPatch(
-                  targets,
-                  () => ({ pickStatus: "picked" }),
-                  `✓ 已批量标精选（${targets.length} 张）`
-                );
-              }}
-              className="rounded-full px-2.5 py-0.5 text-[#22A346] transition hover:bg-[#34C759]/15"
-            >
-              精选
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const targets = photos.filter((p) => selectedIds.has(p.id));
-                applyBatchPhotoPatch(
-                  targets,
-                  () => ({ pickStatus: "rejected" }),
-                  `✕ 已批量标未选（${targets.length} 张）`
-                );
-              }}
-              className="rounded-full px-2.5 py-0.5 text-[#E5484D] transition hover:bg-[#E5484D]/15"
-            >
-              未选
-            </button>
-            <button
-              type="button"
-              onClick={() => setCollectionPickerIds(Array.from(selectedIds))}
-              className="rounded-full px-2.5 py-0.5 text-[#E8A849] transition hover:bg-[var(--hover-bg)]"
-            >
-              放入收藏集
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowExport(true)}
-              className="rounded-full px-2.5 py-0.5 text-[var(--text-primary)] transition hover:bg-[var(--hover-bg)]"
-            >
-              导出所选
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedIds(new Set(filteredPhotos.map((p) => p.id)))}
-              className="rounded-full px-2.5 py-0.5 text-[var(--text-secondary)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-            >
-              全选
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedIds(new Set())}
-              className="rounded-full px-2.5 py-0.5 text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
-            >
-              清空
-            </button>
+            吸管采样：请点击底片边缘橙色片基（Esc 取消）
           </div>
         )}
 
@@ -4701,7 +4649,7 @@ export default function Workbench({
               onClick={handleUndoAutoOrient}
               className="rounded-full bg-[#E8A849]/20 px-2.5 py-0.5 text-[11.5px] font-medium text-[#E8A849] transition hover:bg-[#E8A849]/30"
             >
-              一键撤销
+              撤销
             </button>
           )}
           <button
@@ -4740,6 +4688,7 @@ export default function Workbench({
           photos={filteredPhotos}
           initialIndex={Math.max(0, activeIndex)}
           title={roll.title}
+          externalModalOpen={externalModalOpen}
           onClose={() => setSlideshowOpen(false)}
           onPhotoResolved={(photoId, previewPath) => {
             setPhotos((prev) =>
@@ -4763,6 +4712,7 @@ export default function Workbench({
           roll={roll}
           photos={selectedIds.size > 0 ? photos.filter((p) => selectedIds.has(p.id)) : filteredPhotos}
           libraryRoot={libraryRoot}
+          externalModalOpen={externalModalOpen}
           onClose={() => setShowPaperLayout(false)}
         />
       )}
@@ -4770,7 +4720,9 @@ export default function Workbench({
       {showLightTable && (
         <LightTableModal
           roll={roll}
-          photos={filteredPhotos}
+          photos={photos}
+          initialPhotoIds={filteredPhotos.map((p) => p.id)}
+          externalModalOpen={externalModalOpen}
           onClose={() => setShowLightTable(false)}
           onTogglePick={(photo) => {
             applyPhotoPatch(

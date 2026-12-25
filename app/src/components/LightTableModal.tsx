@@ -29,6 +29,8 @@ import { hasColorEdits, parsePhotoEdit, PhotoItem, RollSummary } from "../types"
 export interface LightTableModalProps {
   roll: RollSummary;
   photos: PhotoItem[];
+  initialPhotoIds?: string[];
+  externalModalOpen?: boolean;
   onClose: () => void;
   onTogglePick?: (photo: PhotoItem) => void;
   onOpenSingle?: (photo: PhotoItem) => void;
@@ -50,7 +52,7 @@ const BRIGHTNESS_LEVELS: Record<
 > = {
   1: {
     code: "I",
-    label: "柔和暗房",
+    label: "柔和",
     surfaceBg: "#D4D0C8",
     glowShadow: "0 0 42px rgba(212,208,200,0.22), inset 0 0 36px rgba(255,250,240,0.4)",
     imageFilter: "brightness(0.84) contrast(1.01)",
@@ -58,7 +60,7 @@ const BRIGHTNESS_LEVELS: Record<
   },
   2: {
     code: "II",
-    label: "标准 5000K",
+    label: "标准",
     surfaceBg: "#F4F4F0",
     glowShadow: "0 0 68px rgba(244,244,240,0.34), inset 0 0 48px rgba(255,255,252,0.7)",
     imageFilter: "brightness(1.0) contrast(1.0)",
@@ -66,7 +68,7 @@ const BRIGHTNESS_LEVELS: Record<
   },
   3: {
     code: "III",
-    label: "高亮透视",
+    label: "明亮",
     surfaceBg: "#FFFFFF",
     glowShadow: "0 0 96px rgba(255,255,255,0.48), inset 0 0 56px rgba(255,255,255,0.92)",
     imageFilter: "brightness(1.08) contrast(1.04)",
@@ -576,11 +578,24 @@ function FilmFrameStrip({
 
 export default function LightTableModal({
   roll,
-  photos,
+  photos: allRollPhotos,
+  initialPhotoIds,
+  externalModalOpen = false,
   onClose,
   onTogglePick,
   onOpenSingle,
 }: LightTableModalProps) {
+  const [sessionPhotoIds] = useState<string[]>(() =>
+    initialPhotoIds && initialPhotoIds.length > 0
+      ? initialPhotoIds
+      : allRollPhotos.map((p) => p.id)
+  );
+  const photos = useMemo(() => {
+    const map = new Map(allRollPhotos.map((p) => [p.id, p]));
+    return sessionPhotoIds
+      .map((id) => map.get(id))
+      .filter((p): p is PhotoItem => Boolean(p));
+  }, [allRollPhotos, sessionPhotoIds]);
   const [format, setFormat] = useState<FilmFormat>(() => detectDefaultFormat(roll));
   const [previewFilmStock, setPreviewFilmStock] = useState<string>("");
   const [stageMode, setStageMode] = useState<StageMode>("cut");
@@ -736,7 +751,13 @@ export default function LightTableModal({
   );
 
   useEffect(() => {
-    if (!autoCutting) return;
+    if (stageMode !== "cut") {
+      stopAutoCutSafely();
+    }
+  }, [stageMode, stopAutoCutSafely]);
+
+  useEffect(() => {
+    if (!autoCutting || stageMode !== "cut") return;
     if (cutIndex >= photos.length) {
       setAutoCutting(false);
       return;
@@ -749,18 +770,32 @@ export default function LightTableModal({
       }
     }, cutIndex === 0 ? 180 : 680);
     return () => window.clearTimeout(id);
-  }, [autoCutting, cutIndex, cutPhase, photos.length, performOneCut, stowCurrentCut]);
+  }, [autoCutting, stageMode, cutIndex, cutPhase, photos.length, performOneCut, stowCurrentCut]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (externalModalOpen) return;
+      const targetEl = e.target as HTMLElement | null;
+      const isFormEl =
+        targetEl &&
+        (targetEl.tagName === "INPUT" ||
+          targetEl.tagName === "TEXTAREA" ||
+          targetEl.tagName === "SELECT" ||
+          targetEl.isContentEditable);
+
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
+        if (isFormEl) {
+          targetEl.blur();
+          return;
+        }
         stopAutoCutSafely();
         onClose();
         return;
       }
+      if (isFormEl) return;
       if (stageMode === "cut" && !allCut) {
         if (e.code === "Space") {
           e.preventDefault();
@@ -800,6 +835,7 @@ export default function LightTableModal({
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
+    externalModalOpen,
     stageMode,
     allCut,
     cutPhase,
@@ -1136,7 +1172,7 @@ export default function LightTableModal({
                   ? "整卷底片已裁切完毕，前往观片台挑片开灯"
                   : cutPhase === "separated"
                   ? `第 ${currentPhoto?.frameIndex ?? 0} 帧已剪下 · 细看后点击底片或「放入右侧」收纳，再进下一帧`
-                  : `待裁切：第 ${currentPhoto?.frameIndex ?? 0} 帧 · 点击片缝上的铡刀或按空格落刃`}
+                  : `待裁切：第 ${currentPhoto?.frameIndex ?? 0} 帧 · 点击片缝刀片或按空格裁剪`}
               </div>
 
               {/* 暗房工作台面：左侧未亮灯长胶卷 → 片缝微刀片 → 右侧方形亮灯观片台 */}
@@ -1419,7 +1455,7 @@ export default function LightTableModal({
                       className="flex h-8 items-center gap-1.5 rounded-lg bg-[#E8A849] px-3.5 text-[12px] font-semibold text-[#0B0B0D] transition hover:bg-[#F2BA63] active:scale-[0.98] disabled:opacity-40"
                     >
                       <Scissors className="h-3.5 w-3.5" />
-                      落刀裁切（空格）
+                      裁剪（空格）
                     </button>
                   )}
                   <button
@@ -1441,12 +1477,12 @@ export default function LightTableModal({
                     {autoCutting ? (
                       <>
                         <Pause className="h-3.5 w-3.5" />
-                        暂停连切
+                        暂停
                       </>
                     ) : (
                       <>
                         <Play className="h-3.5 w-3.5" />
-                        连续自动切
+                        自动裁剪
                       </>
                     )}
                   </button>
@@ -1483,7 +1519,7 @@ export default function LightTableModal({
                       灯箱台面还是空的
                     </div>
                     <p className="mt-1 text-[12px]">
-                      请在右侧网格中点击已剪好的底片放上灯箱，或点击「全选放台」
+                      请在右侧网格中点击已剪好的底片放上灯箱，或点击「全部放上」
                     </p>
                   </div>
                 ) : (
@@ -1535,7 +1571,7 @@ export default function LightTableModal({
                   }`}
                 >
                   <Power className="h-3.5 w-3.5" strokeWidth={2.2} />
-                  <span>{lightOn ? "灯箱已开启" : "打开灯箱电源"}</span>
+                  <span>{lightOn ? "关闭灯箱" : "开启灯箱"}</span>
                   <span
                     className={`h-2 w-2 rounded-full transition-all ${
                       lightOn
@@ -1573,7 +1609,7 @@ export default function LightTableModal({
                   <>
                     <div className="hidden h-5 w-px bg-white/[0.1] sm:block" />
                     <span className="hidden text-[11px] text-[#8E8E93] sm:inline">
-                      长按左键光学放大（滚轮调倍） · P 精选 · 双击精修
+                      长按左键放大（滚轮调倍） · P 精选 · 双击编辑
                     </span>
                   </>
                 )}
@@ -1597,7 +1633,7 @@ export default function LightTableModal({
                 onClick={handlePutAllOnTable}
                 className="rounded px-2 py-0.5 text-[#E8A849] transition hover:bg-white/[0.07] disabled:opacity-35"
               >
-                全选放台
+                全部放上
               </button>
               <button
                 type="button"
@@ -1665,13 +1701,14 @@ export default function LightTableModal({
               <button
                 type="button"
                 onClick={() => {
+                  stopAutoCutSafely();
                   if (onTableIds.length === 0) handlePutAllOnTable();
                   setStageMode("table");
                 }}
                 className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[#E8A849] text-[12px] font-semibold text-[#0B0B0D] transition hover:bg-[#F2BA63]"
               >
                 <Sun className="h-3.5 w-3.5" />
-                去观片台开灯 ({onTableIds.length > 0 ? onTableIds.length : cutPhotos.length})
+                前往观片台 ({onTableIds.length > 0 ? onTableIds.length : cutPhotos.length})
               </button>
             </div>
           )}

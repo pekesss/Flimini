@@ -65,6 +65,62 @@ function computeRowBuckets(total: number, mode: "auto_5rows" | "fixed", cols: nu
   return out;
 }
 
+function ContactStripThumb({
+  src,
+  rotation,
+  keepFilmOrientation,
+}: {
+  src: string;
+  rotation: number;
+  keepFilmOrientation: boolean;
+}) {
+  const [isPortraitScan, setIsPortraitScan] = useState(false);
+  const normRot = ((rotation % 360) + 360) % 360;
+  const isQuarterRot = !keepFilmOrientation && (normRot === 90 || normRot === 270);
+  const laySideways = keepFilmOrientation && isPortraitScan;
+
+  return (
+    <img
+      src={src}
+      alt=""
+      onLoad={(e) => {
+        const img = e.currentTarget;
+        setIsPortraitScan(img.naturalHeight > img.naturalWidth * 1.05);
+      }}
+      style={
+        laySideways
+          ? {
+              position: "absolute",
+              left: "50%",
+              top: "50%",
+              width: "66.6667%",
+              height: "150%",
+              maxWidth: "none",
+              maxHeight: "none",
+              transform: "translate(-50%, -50%) rotate(-90deg)",
+            }
+          : isQuarterRot
+          ? {
+              position: "absolute",
+              left: "50%",
+              top: "50%",
+              width: "66.6667%",
+              height: "150%",
+              maxWidth: "none",
+              maxHeight: "none",
+              transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+            }
+          : !keepFilmOrientation
+          ? { transform: `rotate(${rotation}deg)` }
+          : undefined
+      }
+      className={
+        laySideways || isQuarterRot ? "object-contain" : "h-full w-full object-contain"
+      }
+    />
+  );
+}
+
 export default function ContactSheetExportModal({
   roll,
   photos,
@@ -363,19 +419,10 @@ export default function ContactSheetExportModal({
                                   className="overflow-hidden bg-[#08080A]"
                                 >
                                   {src && (
-                                    <img
+                                    <ContactStripThumb
                                       src={src}
-                                      alt=""
-                                      style={
-                                        keepFilmOrientation
-                                          ? undefined
-                                          : { transform: `rotate(${p.rotation}deg)` }
-                                      }
-                                      className={`h-full w-full ${
-                                        keepFilmOrientation
-                                          ? "object-cover"
-                                          : "object-contain"
-                                      }`}
+                                      rotation={p.rotation}
+                                      keepFilmOrientation={keepFilmOrientation}
                                     />
                                   )}
                                 </div>
@@ -514,7 +561,7 @@ export default function ContactSheetExportModal({
                         : "border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)]"
                     }`}
                   >
-                    <div className="text-[12px] font-medium">智能 5 行均衡</div>
+                    <div className="text-[12px] font-medium">5 行均衡</div>
                     <div className="mt-0.5 text-[11px] opacity-75">
                       前排略多（如 {buckets.join("+")}）
                     </div>
@@ -599,7 +646,7 @@ export default function ContactSheetExportModal({
                   片边编号
                 </label>
                 <label
-                  title="还原真实 135 底片物理形态：竖拍构图平躺铺满 3:2 胶片窗，无黑边"
+                  title="保持 135 底片横向构图，铺满 3:2 画面"
                   className="flex cursor-pointer items-center gap-2 text-[12px] text-[var(--text-primary)]"
                 >
                   <input

@@ -21,6 +21,7 @@ interface SlideshowOverlayProps {
   photos: PhotoItem[];
   initialIndex: number;
   title: string;
+  externalModalOpen?: boolean;
   onClose: () => void;
   onPhotoResolved?: (photoId: string, previewPath: string) => void;
 }
@@ -37,6 +38,7 @@ export default function SlideshowOverlay({
   photos,
   initialIndex,
   title,
+  externalModalOpen = false,
   onClose,
   onPhotoResolved,
 }: SlideshowOverlayProps) {
@@ -207,6 +209,17 @@ export default function SlideshowOverlay({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (externalModalOpen) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl &&
+        (targetEl.tagName === "INPUT" ||
+          targetEl.tagName === "TEXTAREA" ||
+          targetEl.tagName === "SELECT" ||
+          targetEl.isContentEditable)
+      ) {
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         if (osFullscreen) {
@@ -233,7 +246,7 @@ export default function SlideshowOverlay({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [index, feedSlide, onClose, osFullscreen, toggleFullscreen]);
+  }, [externalModalOpen, index, feedSlide, onClose, osFullscreen, toggleFullscreen]);
 
   const handleWheel = (e: React.WheelEvent) => {
     const now = performance.now();

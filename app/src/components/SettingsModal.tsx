@@ -181,7 +181,7 @@ export default function SettingsModal({
       setDiscovered(found);
       setRootNotice(
         found.length > 0
-          ? `总库已更新，并检测到 ${found.length} 个未纳管胶卷文件夹`
+          ? `总库已更新，并检测到 ${found.length} 个未导入的项目文件夹`
           : "胶片总库路径已保存"
       );
     } catch (err) {
@@ -408,7 +408,7 @@ export default function SettingsModal({
                 )}
                 {matches("幻灯机 音效 声音 风扇 静音 projector sound") && (
                   <SettingRow
-                    title="幻灯机物理机械音效"
+                    title="幻灯机音效"
                     desc="开启散热风扇轻柔低鸣与每次过片的机械换片声（放映时按 M 可随时静音）。"
                   >
                     <ToggleSwitch
@@ -419,7 +419,7 @@ export default function SettingsModal({
                 )}
                 {matches("幻灯片 放映 间隔 播放 slideshow") && (
                   <SettingRow
-                    title="60fps 全屏幻灯片默认播放间隔"
+                    title="幻灯片默认播放间隔"
                     desc="按 S 进入全屏放映时每张照片的自动停留时长。"
                   >
                     <div className="flex items-center gap-1">
@@ -487,11 +487,11 @@ export default function SettingsModal({
                             onClick={async () => {
                               await onImportDiscovered(discovered);
                               setDiscovered([]);
-                              setRootNotice("已一键纳管所有既有胶卷文件夹");
+                              setRootNotice("已导入全部项目文件夹");
                             }}
                             className="rounded bg-[#30D158] px-2 py-0.5 text-[11px] font-medium text-black"
                           >
-                            一键纳管 ({discovered.length})
+                            导入全部 ({discovered.length})
                           </button>
                         )}
                       </div>
@@ -684,7 +684,7 @@ export default function SettingsModal({
                     原片只读保护与 100% 离线隐私承诺
                   </div>
                   <p className="leading-relaxed text-[var(--text-secondary)]">
-                    所有原始底片扫描件严格只读，调色与裁剪以非破坏性参数存储于本地 SQLite；一键智能扶正基于纯离线本地模型运行，零照片上传云端。
+                    所有原始底片扫描件严格只读，调色与裁剪以非破坏性参数存储于本地 SQLite；方向校正全程在本地离线运行，零照片上传云端。
                   </p>
                 </div>
 

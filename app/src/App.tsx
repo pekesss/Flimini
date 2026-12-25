@@ -468,6 +468,7 @@ export default function App() {
         return;
       }
       if (e.key === "Escape" && !openRollId && !openCollectionId) {
+        if (paletteOpen || settingsTab !== null) return;
         if (confirmAction) {
           e.preventDefault();
           setConfirmAction(null);
@@ -491,6 +492,8 @@ export default function App() {
   }, [
     openRollId,
     openCollectionId,
+    paletteOpen,
+    settingsTab,
     confirmAction,
     importState,
     showNewRoll,
@@ -638,17 +641,21 @@ export default function App() {
 
             if (classified.folders.length > 0) {
               if (openRollId && !openCollectionId && !isOpenTemp) {
-                const res = await invoke<{ addedCount: number; skippedCount: number }>(
+                const res = await invoke<{ addedPhotos: number; addedFolders: number }>(
                   "append_folders_to_roll",
-                  { rollId: openRollId, folderPaths: classified.folders }
+                  {
+                    input: {
+                      rollId: openRollId,
+                      folderPaths: classified.folders,
+                      transferMode: "reference",
+                    },
+                  }
                 );
                 await refreshRolls();
                 setRollRefreshKey((k) => k + 1);
                 showToast(
-                  res.addedCount > 0
-                    ? `已追加 ${res.addedCount} 张照片到当前项目${
-                        res.skippedCount > 0 ? `（跳过重复 ${res.skippedCount} 张）` : ""
-                      }`
+                  res.addedPhotos > 0
+                    ? `已追加 ${res.addedFolders} 个文件夹（共 ${res.addedPhotos} 张照片）到当前项目`
                     : "所拖文件夹内没有新增照片"
                 );
               } else {
@@ -714,6 +721,7 @@ export default function App() {
     return (
       <>
         <Workbench
+          key={activeOpenRoll.id}
           roll={activeOpenRoll}
           rolls={rolls}
           collections={collections}
@@ -792,6 +800,7 @@ export default function App() {
     return (
       <>
         <Workbench
+          key={`col:${activeOpenCollection.id}`}
           roll={virtualRoll}
           collection={activeOpenCollection}
           rolls={rolls}
@@ -817,6 +826,12 @@ export default function App() {
           onRollUpdated={refreshRolls}
           externalModalOpen={paletteOpen || settingsTab !== null}
         />
+        {dragOverlay}
+        {toast && (
+          <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/[0.12] bg-[#242428]/95 px-4 py-2 text-[12px] text-[#F5F5F7] shadow-xl backdrop-blur-md">
+            {toast}
+          </div>
+        )}
         {paletteOpen && (
           <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
         )}

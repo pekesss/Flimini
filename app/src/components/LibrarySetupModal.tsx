@@ -159,7 +159,7 @@ export default function LibrarySetupModal({
                   胶片总库已就绪，并自动发现了 {discovered.length} 卷既有照片
                 </div>
                 <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-                  这些文件夹已在总库内，原地只读纳管即可，不重复占用空间：
+                  这些文件夹已在总库内，直接导入即可，不重复占用空间：
                 </p>
               </div>
 
@@ -196,7 +196,7 @@ export default function LibrarySetupModal({
                   onClick={handleImportAll}
                   className="h-9 rounded-full bg-[#0A84FF] px-5 text-[13px] font-medium text-white transition hover:bg-[#0A84FF]/90 disabled:opacity-50"
                 >
-                  {importing ? "纳管中..." : `一键识别导入全部 ${discovered.length} 卷`}
+                  {importing ? "导入中..." : `导入全部 ${discovered.length} 卷`}
                 </button>
               </div>
             </>

@@ -2249,15 +2249,20 @@ async fn export_contact_sheet(
         } else {
             "jpg"
         };
-        let stem = request
-            .file_name
-            .trim()
-            .trim_end_matches(".jpg")
-            .trim_end_matches(".png");
-        let final_name = if stem.is_empty() {
+        let trimmed = request.file_name.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        let raw_stem = if lower.ends_with(".jpg") || lower.ends_with(".png") {
+            &trimmed[..trimmed.len() - 4]
+        } else if lower.ends_with(".jpeg") {
+            &trimmed[..trimmed.len() - 5]
+        } else {
+            trimmed
+        };
+        let safe_stem = export::sanitize_stem(raw_stem);
+        let final_name = if safe_stem.is_empty() || safe_stem == "photo" && raw_stem.trim().is_empty() {
             format!("ContactSheet.{ext}")
         } else {
-            format!("{stem}.{ext}")
+            format!("{safe_stem}.{ext}")
         };
         let opts = ContactSheetOptions {
             output_path: PathBuf::from(&request.output_dir).join(final_name),
@@ -2328,15 +2333,20 @@ async fn export_paper_layout(
         } else {
             "jpg"
         };
-        let stem = request
-            .file_name
-            .trim()
-            .trim_end_matches(".jpg")
-            .trim_end_matches(".png");
-        let final_name = if stem.is_empty() {
+        let trimmed = request.file_name.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        let raw_stem = if lower.ends_with(".jpg") || lower.ends_with(".png") {
+            &trimmed[..trimmed.len() - 4]
+        } else if lower.ends_with(".jpeg") {
+            &trimmed[..trimmed.len() - 5]
+        } else {
+            trimmed
+        };
+        let safe_stem = export::sanitize_stem(raw_stem);
+        let final_name = if safe_stem.is_empty() || safe_stem == "photo" && raw_stem.trim().is_empty() {
             format!("Layout.{ext}")
         } else {
-            format!("{stem}.{ext}")
+            format!("{safe_stem}.{ext}")
         };
         let opts = PaperLayoutOptions {
             output_path: PathBuf::from(&request.output_dir).join(final_name),
@@ -2436,7 +2446,7 @@ async fn quick_sort_photos(
         }
         let is_move = request.mode.eq_ignore_ascii_case("move");
 
-        let mut conn = Connection::open(&db_path).map_err(|e| e.to_string())?;
+        let conn = Connection::open(&db_path).map_err(|e| e.to_string())?;
         let mut records: Vec<(String, String, String)> = Vec::new();
         {
             let mut stmt = conn
@@ -2454,7 +2464,6 @@ async fn quick_sort_photos(
         let mut processed = 0usize;
         let mut skipped = 0usize;
         let mut target_dirs_set: BTreeSet<String> = BTreeSet::new();
-        let mut path_updates: Vec<(String, String)> = Vec::new();
 
         for (pid, src_str, fname) in records {
             let src = PathBuf::from(&src_str);
@@ -2518,23 +2527,14 @@ async fn quick_sort_photos(
             if is_move {
                 fs::remove_file(&src)
                     .map_err(|e| format!("移动后清理原路径 {} 失败: {e}", fname))?;
-                path_updates.push((pid, dst.to_string_lossy().to_string()));
+                let new_path_str = dst.to_string_lossy().to_string();
+                conn.execute(
+                    "UPDATE photos SET file_path = ?1 WHERE id = ?2",
+                    params![new_path_str, pid],
+                )
+                .map_err(|e| format!("更新数据库路径失败: {e}"))?;
             }
             processed += 1;
-        }
-
-        if !path_updates.is_empty() {
-            let tx = conn.transaction().map_err(|e| e.to_string())?;
-            {
-                let mut upd = tx
-                    .prepare("UPDATE photos SET file_path = ?1 WHERE id = ?2")
-                    .map_err(|e| e.to_string())?;
-                for (pid, new_path) in path_updates {
-                    upd.execute(params![new_path, pid])
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-            tx.commit().map_err(|e| e.to_string())?;
         }
 
         Ok(QuickSortResult {

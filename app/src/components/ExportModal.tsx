@@ -325,11 +325,21 @@ export default function ExportModal({
     ? convertFileSrc(previewPhoto.thumbPath)
     : null;
 
+  const rebate135Spec = useMemo(
+    () => resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "135"),
+    [watermark.showFilm, roll.filmStock]
+  );
+  const rebate120Spec = useMemo(
+    () => resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "120"),
+    [watermark.showFilm, roll.filmStock]
+  );
+
   const activePaperHex =
-    watermark.enabled &&
-    (watermark.style === "film_rebate" ||
-      watermark.style === "sprocket_135" ||
-      watermark.style === "rebate_120")
+    watermark.enabled && watermark.style === "sprocket_135"
+      ? rebate135Spec.rebateBgHex
+      : watermark.enabled && watermark.style === "rebate_120"
+      ? rebate120Spec.rebateBgHex
+      : watermark.enabled && watermark.style === "film_rebate"
       ? "#121212"
       : border.color;
   const paperTokens = useMemo(() => getPaperTokens(activePaperHex), [activePaperHex]);
@@ -633,14 +643,6 @@ export default function ExportModal({
   const filmText = watermark.showFilm ? roll.filmStock.trim() : "";
   const noteText = watermark.customNote.trim();
   const frameNum = previewPhoto?.frameIndex ?? 1;
-  const rebate135Spec = useMemo(
-    () => resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "135"),
-    [watermark.showFilm, roll.filmStock]
-  );
-  const rebate120Spec = useMemo(
-    () => resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "120"),
-    [watermark.showFilm, roll.filmStock]
-  );
 
   return (
     <div
@@ -1042,6 +1044,60 @@ export default function ExportModal({
                                 }}
                                 className="overflow-hidden"
                               >
+                                {spec.stripePreset === "fuji_c200" && (
+                                  <div className="pointer-events-none absolute inset-y-0 left-[1px] flex gap-[0.8px]">
+                                    <span className="h-full w-[1.3px] bg-[#34A853]" />
+                                    <span
+                                      style={{
+                                        backgroundImage:
+                                          "repeating-linear-gradient(180deg, #D9453A 0px, #D9453A 6px, transparent 6px, transparent 10px)",
+                                      }}
+                                      className="h-full w-[1px]"
+                                    />
+                                    <span
+                                      style={{
+                                        backgroundImage:
+                                          "repeating-linear-gradient(180deg, #D9453A 0px, #D9453A 6px, transparent 6px, transparent 10px)",
+                                      }}
+                                      className="h-full w-[1px]"
+                                    />
+                                  </div>
+                                )}
+                                {spec.stripePreset === "fuji_superia_400" && (
+                                  <div className="pointer-events-none absolute inset-y-0 left-[1px] flex gap-[1px]">
+                                    <span className="h-full w-[1.5px] bg-[#C93B30]" />
+                                    <span
+                                      style={{
+                                        backgroundImage:
+                                          "repeating-linear-gradient(180deg, #34A853 0px, #34A853 6px, transparent 6px, transparent 11px)",
+                                      }}
+                                      className="h-full w-[1.2px]"
+                                    />
+                                  </div>
+                                )}
+                                {(spec.hasDxBarcode || spec.hasKeykodeBar) &&
+                                  spec.stripePreset === "none" && (
+                                    <div
+                                      style={{
+                                        top: previewLayout.offsetY + 4,
+                                        bottom: previewLayout.offsetY + 4,
+                                        left: 1,
+                                        color: spec.textColorHex,
+                                        opacity: spec.textOpacity * 0.72,
+                                      }}
+                                      className="pointer-events-none absolute flex flex-col items-center justify-between"
+                                    >
+                                      {[0, 1].map((seg) => (
+                                        <span key={seg} className="flex flex-col items-center gap-[1.5px]">
+                                          <span className="inline-block h-[5px] w-[2px] bg-current" />
+                                          <span className="inline-block h-[1.5px] w-[2px] bg-current" />
+                                          <span className="inline-block h-[3px] w-[2px] bg-current" />
+                                          <span className="inline-block h-[1.5px] w-[2px] bg-current" />
+                                          <span className="inline-block h-[4px] w-[2px] bg-current" />
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                 {holes.map((i) => (
                                   <span
                                     key={i}
@@ -1086,6 +1142,18 @@ export default function ExportModal({
                                 }}
                                 className="overflow-hidden"
                               >
+                                {spec.stripePreset === "fuji_superia_400" && (
+                                  <div className="pointer-events-none absolute inset-y-0 right-[1px] flex gap-[1px]">
+                                    <span
+                                      style={{
+                                        backgroundImage:
+                                          "repeating-linear-gradient(180deg, #34A853 0px, #34A853 6px, transparent 6px, transparent 11px)",
+                                      }}
+                                      className="h-full w-[1.2px]"
+                                    />
+                                    <span className="h-full w-[1.5px] bg-[#C93B30]" />
+                                  </div>
+                                )}
                                 {!spec.blankRebate && (spec.topText || spec.emulsionCode) && (
                                   <div
                                     style={{
@@ -1552,7 +1620,7 @@ export default function ExportModal({
                   </div>
                 ) : (
                   <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                    配好边框、铭牌和画质后点右上角「存为模板」，下次一键套用
+                    配好边框、铭牌和画质后点右上角「存为模板」，下次直接套用
                   </p>
                 )}
               </div>
@@ -1641,7 +1709,8 @@ export default function ExportModal({
                 {(border.enabled ||
                   (watermark.enabled &&
                     watermark.style !== "film_rebate" &&
-                    watermark.style !== "sprocket_135")) && (
+                    watermark.style !== "sprocket_135" &&
+                    watermark.style !== "rebate_120")) && (
                   <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
                     {border.enabled && !watermark.enabled && (
                       <div className="flex flex-wrap gap-1.5">

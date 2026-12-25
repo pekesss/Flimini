@@ -591,9 +591,15 @@ pub fn apply_frame_and_watermark(
         long_edge
     };
 
-    let paper_hex = if wm.enabled
-        && (wm.style == "film_rebate" || wm.style == "sprocket_135" || wm.style == "rebate_120")
-    {
+    let paper_hex_owned: String;
+    let paper_hex = if wm.enabled && (wm.style == "sprocket_135" || wm.style == "rebate_120") {
+        if let Some(spec) = wm.rebate_spec.as_ref() {
+            paper_hex_owned = spec.rebate_bg_hex.clone();
+            paper_hex_owned.as_str()
+        } else {
+            "#121212"
+        }
+    } else if wm.enabled && wm.style == "film_rebate" {
         "#121212"
     } else {
         &border.color

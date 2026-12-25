@@ -295,7 +295,7 @@ pub struct ExportProgressEvent {
     pub error: Option<String>,
 }
 
-fn sanitize_stem(raw: &str) -> String {
+pub fn sanitize_stem(raw: &str) -> String {
     let cleaned: String = raw
         .trim()
         .chars()
@@ -947,17 +947,93 @@ fn write_film_exif(dst_path: &Path, meta: &ExportRollMeta) {
     let _ = exif.write_to_file(dst_path);
 }
 
+fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
+    if let (Ok(ca), Ok(cb)) = (fs::canonicalize(a), fs::canonicalize(b)) {
+        return ca.to_string_lossy().eq_ignore_ascii_case(&cb.to_string_lossy());
+    }
+    a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+}
+
+fn plan_unique_export_names(
+    jobs: &[ExportPhotoJob],
+    meta: &ExportRollMeta,
+    opts: &ExportOptions,
+) -> Vec<String> {
+    let ext = if opts.format.eq_ignore_ascii_case("png") {
+        "png"
+    } else {
+        "jpg"
+    };
+    let prefix = Local::now().format("%Y-%m").to_string();
+    let label = if !meta.film_stock.trim().is_empty() {
+        sanitize_stem(&meta.film_stock)
+    } else {
+        sanitize_stem(&meta.title)
+    };
+
+    let mut used_lower = std::collections::HashSet::<String>::new();
+    let mut out = Vec::with_capacity(jobs.len());
+
+    for (idx, job) in jobs.iter().enumerate() {
+        let seq_num = idx + 1;
+        let base_stem = if opts.naming_rule == "original" {
+            Path::new(&job.file_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(sanitize_stem)
+                .unwrap_or_else(|| format!("frame_{:03}", job.frame_index))
+        } else {
+            format!("{prefix}_{label}_{seq_num:03}")
+        };
+
+        let src_path = Path::new(&job.file_path);
+        let mut candidate_stem = base_stem.clone();
+        let mut candidate_name = format!("{candidate_stem}.{ext}");
+
+        // Guard against overwriting original read-only scan file in-place
+        if paths_refer_to_same_file(&opts.output_dir.join(&candidate_name), src_path) {
+            candidate_stem = format!("{base_stem}_flimini");
+            candidate_name = format!("{candidate_stem}.{ext}");
+        }
+
+        // Guard against parallel duplicate-filename collisions in the same batch
+        let mut suffix = 2u32;
+        while used_lower.contains(&candidate_name.to_ascii_lowercase())
+            || paths_refer_to_same_file(&opts.output_dir.join(&candidate_name), src_path)
+        {
+            candidate_name = format!("{candidate_stem}_{suffix}.{ext}");
+            suffix += 1;
+        }
+
+        used_lower.insert(candidate_name.to_ascii_lowercase());
+        out.push(candidate_name);
+    }
+
+    out
+}
+
+fn open_large_image_reader(
+    path: &Path,
+) -> Result<ImageReader<std::io::BufReader<File>>, String> {
+    let mut reader = ImageReader::open(path)
+        .map_err(|e| format!("打开原片失败: {e}"))?
+        .with_guessed_format()
+        .map_err(|e| format!("识别格式失败: {e}"))?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(2 * 1024 * 1024 * 1024);
+    reader.limits(limits);
+    Ok(reader)
+}
+
 fn export_single_photo(
     job: &ExportPhotoJob,
     meta: &ExportRollMeta,
     opts: &ExportOptions,
-    seq_num: usize,
+    planned_out_name: &str,
 ) -> Result<String, String> {
     let src_path = Path::new(&job.file_path);
-    let mut decoder = ImageReader::open(src_path)
-        .map_err(|e| format!("打开原片 {} 失败: {e}", job.file_name))?
-        .with_guessed_format()
-        .map_err(|e| format!("识别格式失败: {e}"))?
+    let mut decoder = open_large_image_reader(src_path)
+        .map_err(|e| format!("{} ({})", e, job.file_name))?
         .into_decoder()
         .map_err(|e| format!("初始化解码器 {} 失败: {e}", job.file_name))?;
     let icc_profile = decoder.icc_profile().ok().flatten();
@@ -1022,23 +1098,7 @@ fn export_single_photo(
     } else {
         "jpg"
     };
-    let file_stem = if opts.naming_rule == "original" {
-        Path::new(&job.file_name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .map(sanitize_stem)
-            .unwrap_or_else(|| format!("frame_{:03}", job.frame_index))
-    } else {
-        let prefix = Local::now().format("%Y-%m").to_string();
-        let label = if !meta.film_stock.trim().is_empty() {
-            sanitize_stem(&meta.film_stock)
-        } else {
-            sanitize_stem(&meta.title)
-        };
-        format!("{prefix}_{label}_{seq_num:03}")
-    };
-
-    let out_name = format!("{file_stem}.{ext}");
+    let out_name = planned_out_name.to_string();
     let dst_path = opts.output_dir.join(&out_name);
     {
         let file = File::create(&dst_path).map_err(|e| format!("创建导出文件失败: {e}"))?;
@@ -1101,11 +1161,12 @@ pub fn run_export_batch<F>(
         return;
     }
 
+    let planned_names = plan_unique_export_names(&jobs, &meta, &opts);
     let done = Arc::new(AtomicUsize::new(0));
     let first_error = Arc::new(std::sync::Mutex::new(None::<String>));
 
     jobs.par_iter().enumerate().for_each(|(idx, job)| {
-        let name = match export_single_photo(job, &meta, &opts, idx + 1) {
+        let name = match export_single_photo(job, &meta, &opts, &planned_names[idx]) {
             Ok(out_name) => out_name,
             Err(err) => {
                 if let Ok(mut guard) = first_error.lock() {
@@ -1198,9 +1259,7 @@ fn render_contact_thumb(
     cell_h: u32,
     keep_film_orientation: bool,
 ) -> Option<RgbImage> {
-    let img = ImageReader::open(Path::new(&job.file_path))
-        .ok()?
-        .with_guessed_format()
+    let img = open_large_image_reader(Path::new(&job.file_path))
         .ok()?
         .decode()
         .ok()?;
@@ -1734,9 +1793,7 @@ fn render_slot_image(
     slot_h: u32,
     fit: &str,
 ) -> Option<RgbImage> {
-    let img = ImageReader::open(Path::new(&job.file_path))
-        .ok()?
-        .with_guessed_format()
+    let img = open_large_image_reader(Path::new(&job.file_path))
         .ok()?
         .decode()
         .ok()?;

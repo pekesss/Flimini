@@ -27,6 +27,7 @@ interface PaperLayoutModalProps {
   roll: RollSummary;
   photos: PhotoItem[];
   libraryRoot: string | null;
+  externalModalOpen?: boolean;
   onClose: () => void;
 }
 
@@ -152,6 +153,7 @@ export default function PaperLayoutModal({
   roll,
   photos,
   libraryRoot,
+  externalModalOpen = false,
   onClose,
 }: PaperLayoutModalProps) {
   const initialDraft = useMemo(
@@ -287,11 +289,13 @@ export default function PaperLayoutModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (externalModalOpen) return;
       const target = e.target as HTMLElement | null;
       const isEditingInput =
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable);
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
@@ -300,7 +304,15 @@ export default function PaperLayoutModal({
         return;
       }
 
-      if (isEditingInput) return;
+      if (isEditingInput) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          target.blur();
+        }
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -391,7 +403,7 @@ export default function PaperLayoutModal({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [selection, onClose, handleSaveDraft, handleUndo, handleRedo, pushHistory]);
+  }, [externalModalOpen, selection, onClose, handleSaveDraft, handleUndo, handleRedo, pushHistory]);
 
   const getPhotoDisplayAspect = useCallback(
     (photoId: string) => {
@@ -969,7 +981,7 @@ export default function PaperLayoutModal({
             <button
               type="button"
               onClick={() => setMaximized((m) => !m)}
-              title={maximized ? "还原大小" : "最大化工作台"}
+              title={maximized ? "还原大小" : "最大化窗口"}
               className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
             >
               {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}

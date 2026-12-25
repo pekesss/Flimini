@@ -216,7 +216,7 @@ function EditPanel({
                 className="metal-bevel flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[#E8A849]/50 disabled:opacity-45"
               >
                 <ApertureAutoIcon className="h-3.5 w-3.5 text-[#E8A849]" />
-                {autoBusy ? "分析中..." : "一键自动优化"}
+                {autoBusy ? "分析中..." : "自动优化"}
               </button>
 
               {autoSession &&
@@ -791,16 +791,16 @@ function EditPanel({
                   type="button"
                   disabled={orientBusy || !hasPhotos}
                   onClick={onAutoOrientRoll}
-                  title="批量识别躺倒/倒置照片并自动转正（离线模型，可随时撤销）"
+                  title="批量识别躺倒/倒置照片并自动转正（本地离线运行，可随时撤销）"
                   className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-45"
                 >
                   <Compass
                     className={`h-3 w-3 ${orientBusy ? "animate-spin" : "text-[var(--text-muted)]"}`}
                   />
                   {orientProgress
-                    ? `离线智能扶正中 ${orientProgress.done}/${orientProgress.total}`
+                    ? `校正方向中 ${orientProgress.done}/${orientProgress.total}`
                     : orientBusy
-                    ? "加载模型中..."
+                    ? "准备中..."
                     : "自动校正方向"}
                 </button>
               )}

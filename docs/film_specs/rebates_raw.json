@@ -1,0 +1,1085 @@
+[
+  {
+    "filmId": "kodak-gold-200",
+    "format": "135",
+    "topRebateText": "KODAK GB 200-7",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（24/36 张；部分查表/批次见 KODAK 200-7 或 KODAK GB 200，上下边排布存在批次差异）",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 / ANSI IT3.42 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边（齿孔与底片最下边缘之间）"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D48A50",
+      "textColorHex": "#2C1608",
+      "description": "5000K 灯箱透视下呈柯达经典暖琥珀橙色罩，边码为高密度暗褐黑色"
+    },
+    "typographyStyle": "柯达消费级窄体无衬线大写，数字等宽紧凑",
+    "evidenceNotes": "GB 为 Gold 200 产品代号，-7 为现行第七代标识；2025 年 Eastman Kodak 直销包装与 Kodak Alaris 包装存在边码批次差异。来源：https://getbacklit.app/guides/read-film-edge-markings/ | https://github.com/elic6699/SpektraLab/blob/main/API-SPEC-callable-render-service.md | https://stuckinfilm.co.uk/blogs/news/eastman-kodak-range"
+  },
+  {
+    "filmId": "kodak-gold-200",
+    "format": "120",
+    "topRebateText": "KODAK 200",
+    "bottomRebateText": "连续 120 顺序帧号（无 A 半帧号；具体编号上限及四位乳剂号未证实）",
+    "pointerSymbol": "无（或简易对位点，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D89158",
+      "textColorHex": "#2E1809",
+      "description": "5000K 灯箱透视下呈较 135 略清透的暖琥珀橙罩，边码为暗褐黑色"
+    },
+    "typographyStyle": "柯达窄体无衬线大写，实心边沿排布",
+    "evidenceNotes": "2022 年 3 月推出 120 规格；Kodak Professional Edge Print 索引确认 120 边码为 KODAK 200（不含 GOLD 字样），存在批次演进可能。来源：https://breadfilm.com/films/kodak-gold-200/zh-hant/ | https://cameradojo.com/film/kodak-gold-200-vs-ultramax-400/"
+  },
+  {
+    "filmId": "kodak-colorplus-200",
+    "format": "135",
+    "topRebateText": "KODAK 200-8",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（片基不印 COLORPLUS 字样）",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码（据社区解码 I3A 列表指向 Kodacolor VR 200）",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D1864E",
+      "textColorHex": "#2B1508",
+      "description": "5000K 灯箱透视下呈经典暖橙色罩，密度与 Gold 200 接近，暗褐黑字"
+    },
+    "typographyStyle": "柯达消费级窄体无衬线等宽大写",
+    "evidenceNotes": "实拍验证边码为 KODAK 200-8，与 2025 年 Eastman Kodak 推出的 Kodacolor 200 一致（暗盒与 DX 均源自 Kodacolor VR 200 谱系）；仅产 135 规格。来源：https://focusia.ca/en/articles/kodacolor-100-and-200-genuinely-new-films-or-old-stock-in-a-new-box | https://www.reddit.com/r/AnalogCommunity/comments/1ny9kun/well_that_answers_the_question_of_are_these_new/"
+  },
+  {
+    "filmId": "kodak-ultramax-400",
+    "format": "135",
+    "topRebateText": "KODAK GC 400（存在批次差异：亦常见 KODAK 400-8，柯达部分地区网页曾列 KODAK FILM GC-400）",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（24/36 张；早期历史批次曾使用 GT 代号）",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CE804A",
+      "textColorHex": "#291408",
+      "description": "5000K 灯箱透视下呈中等偏暖红橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "柯达消费级窄体等宽大写",
+    "evidenceNotes": "存在明显批次差异：主流查表为 KODAK GC 400 / 400-8，柯达部分语种页面亦曾列 KODAK FILM GC-400，早期老批次用 GT，2025 年起 Eastman Kodak 直销版存在边码变化；仅产 135 规格。来源：https://getbacklit.app/guides/read-film-edge-markings/ | https://kodakprofessional.com/pt-pt/photographers/film/color/kodak-professional-portra-400-film/516 | https://cameradojo.com/film/kodak-gold-200-vs-ultramax-400/"
+  },
+  {
+    "filmId": "kodak-proimage-100",
+    "format": "135",
+    "topRebateText": "KODAK PRO 100",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D68E56",
+      "textColorHex": "#2B1609",
+      "description": "5000K 灯箱透视下呈明亮暖橙色罩（据维基百科标注 2023 年后换用 ESTAR 片基略清挺），暗褐黑字"
+    },
+    "typographyStyle": "柯达窄体无衬线大写",
+    "evidenceNotes": "社区实拍证实 Pro Image 100 边码为 KODAK PRO 100，明确区别于 2025 年 Kodacolor 100 的 KODAK 100-8；据维基百科列表标注 2023 年起切为 ESTAR 片基；仅产 135 规格。来源：https://www.reddit.com/r/pentax17/comments/1u8gtlz/pentax_17_kodacolor_100/ | https://en.wikipedia.org/wiki/List_of_photographic_films"
+  },
+  {
+    "filmId": "kodak-ektar-100",
+    "format": "135",
+    "topRebateText": "KODAK EKTAR 100（部分查表及批次带 100-7 或 5110）",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（是否并印四位代号 5110 存在批次差异）",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CF7E49",
+      "textColorHex": "#261207",
+      "description": "5000K 灯箱透视下呈较饱和的暖红橙 ESTAR 聚酯片基，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线锐利窄体无衬线大写",
+    "evidenceNotes": "官方 Edge Print 索引为 KODAK EKTAR 100，据数据手册 E-4046 转述全规格使用 ESTAR 聚酯片基；2026 年 1 月起增加 Eastman Kodak 直销渠道。来源：https://breadfilm.com/films/kodak-ektar-100/ | https://www.kubusphoto.com/blog/kodak-ektar-100-review | https://getbacklit.app/guides/read-film-edge-markings/"
+  },
+  {
+    "filmId": "kodak-ektar-100",
+    "format": "120",
+    "topRebateText": "KODAK EKTAR 100",
+    "bottomRebateText": "连续 120 帧号（是否附带四位 120 格式代号未证实，无 A 半帧号）",
+    "pointerSymbol": "无（或简易对位符号，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D3844F",
+      "textColorHex": "#281307",
+      "description": "5000K 灯箱透视下呈清亮暖红橙 ESTAR 聚酯片基，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线锐利窄体无衬线大写",
+    "evidenceNotes": "官方 Edge Print 索引确认 120 为 KODAK EKTAR 100，采用 ESTAR 聚酯片基。来源：https://breadfilm.com/films/kodak-ektar-100/ | https://www.kubusphoto.com/blog/kodak-ektar-100-review"
+  },
+  {
+    "filmId": "kodak-portra-160",
+    "format": "135",
+    "topRebateText": "KODAK PORTRA 160（部分查表含 160-7 后缀）",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（2011 年前旧版为 160NC / 160VC）",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D7915D",
+      "textColorHex": "#2C180B",
+      "description": "5000K 灯箱透视下呈柔和浅琥珀橙罩，反差较消费卷温和，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线秀气窄体等宽大写",
+    "evidenceNotes": "Kodak Professional 官网确认 Edge Print 为 KODAK PORTRA 160，查表亦列 160-7；据 2026 年摄影博客与社区报道存在更名 Ektacolor Pro 的批次风险。来源：https://kodakprofessional.com/photographers/film/color/kodak-professional-portra-160-film/529 | https://getbacklit.app/guides/read-film-edge-markings/ | https://fujixweekly.com/tag/kodak/"
+  },
+  {
+    "filmId": "kodak-portra-160",
+    "format": "120",
+    "topRebateText": "KODAK PORTRA 160",
+    "bottomRebateText": "连续 120 帧号（四位 120 格式代号未证实，无 A 半帧号）",
+    "pointerSymbol": "无（或简易对位符号，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DBA070",
+      "textColorHex": "#2F190C",
+      "description": "5000K 灯箱透视下呈清透柔和浅橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线秀气窄体无衬线大写",
+    "evidenceNotes": "Kodak Professional 官网确认 Edge Print 为 KODAK PORTRA 160；关注 2026 年 Ektacolor Pro 更名批次演进。来源：https://kodakprofessional.com/photographers/film/color/kodak-professional-portra-160-film/529 | https://fujixweekly.com/tag/kodak/"
+  },
+  {
+    "filmId": "kodak-portra-400",
+    "format": "135",
+    "topRebateText": "KODAK PORTRA 400（部分查表含 400-8 后缀）",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（手册 135 格式代码 5056，是否印出存在批次差异）",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D38B58",
+      "textColorHex": "#2A160A",
+      "description": "5000K 灯箱透视下呈柔和中性暖橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线窄体等宽大写",
+    "evidenceNotes": "官方 Edge Print 为 KODAK PORTRA 400，技术手册分配 135 代码 5056；2026 年存在 Ektacolor Pro 更名批次风险。来源：https://kodakprofessional.com/photographers/film/color/kodak-professional-portra-400-film/516 | https://archive.london/journal/film-edge-codes-and-notch-codes/ | https://fujixweekly.com/tag/kodak/"
+  },
+  {
+    "filmId": "kodak-portra-400",
+    "format": "120",
+    "topRebateText": "KODAK PORTRA 400",
+    "bottomRebateText": "连续 120 帧号 + 120 格式代号 6056（存在批次差异，无 A 半帧号）",
+    "pointerSymbol": "无（或简易对位符号，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D89664",
+      "textColorHex": "#2D170B",
+      "description": "5000K 灯箱透视下呈清透柔和暖橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线窄体无衬线大写",
+    "evidenceNotes": "Portra 400 技术手册将 120 格式代码定为 6056（135 为 5056，页片为 4056），实拍与官方页确认印 KODAK PORTRA 400。来源：https://archive.london/journal/film-edge-codes-and-notch-codes/ | https://kodakprofessional.com/photographers/film/color/kodak-professional-portra-400-film/516"
+  },
+  {
+    "filmId": "kodak-portra-800",
+    "format": "135",
+    "topRebateText": "KODAK PORTRA 800-3",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C87A4A",
+      "textColorHex": "#261208",
+      "description": "5000K 灯箱透视下呈较 160/400 略深且微偏红棕的暖橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线窄体等宽大写",
+    "evidenceNotes": "据社区引述柯达客服答复与实拍核验，现售 135 规格 Portra 800 标识为 Gen 3（KODAK PORTRA 800-3），而 120 规格标识为 Gen 2（-2），乳剂配方一致。来源：https://www.reddit.com/r/AnalogCommunity/comments/1dzmnnn/portra_8002_vs_portra_8003/ | https://github.com/elic6699/SpektraLab/blob/main/API-SPEC-callable-render-service.md | https://www.kodakprofessional.com/photographers/film/color/kodak-professional-portra-800-film/528"
+  },
+  {
+    "filmId": "kodak-portra-800",
+    "format": "120",
+    "topRebateText": "KODAK PORTRA 800-2",
+    "bottomRebateText": "连续 120 帧号（四位格式代号未证实，无 A 半帧号）",
+    "pointerSymbol": "无（或简易对位符号，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CD8253",
+      "textColorHex": "#281409",
+      "description": "5000K 灯箱透视下呈中等偏深暖橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "柯达专业线窄体无衬线大写",
+    "evidenceNotes": "据社区引述柯达客服答复，现售 120 规格 Portra 800 标识为 Gen 2（KODAK PORTRA 800-2），区别于 135 的 800-3。来源：https://www.reddit.com/r/AnalogCommunity/comments/1dzmnnn/portra_8002_vs_portra_8003/ | https://www.kodakprofessional.com/photographers/film/color/kodak-professional-portra-800-film/528"
+  },
+  {
+    "filmId": "kodak-ektachrome-e100",
+    "format": "135",
+    "topRebateText": "KODAK E100",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（反转片黑底透光亮字）",
+    "pointerSymbol": "▸ / ▴（透白小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码（反转片黑底透白条码）",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#0E1013",
+      "textColorHex": "#E8F1F5",
+      "description": "E-6 反转片高密度纯黑 D-max 边框，5000K 灯箱透视下边码呈明亮冷白微带淡青光感"
+    },
+    "typographyStyle": "柯达专业线锐利窄体无衬线大写（黑底透光反白）",
+    "evidenceNotes": "2018 年复产款官方产品页确认 Edge Print 为 KODAK E100；2026 年 2 月 Eastman Kodak 接管分销但未变更配方；注意区别于电影分装 Ektachrome 100D（5294）。来源：https://kodakprofessional.com/photographers/film/color/kodak-professional-ektachrome-film-e100/531 | https://archive.london/journal/kodachrome-vs-ektachrome-vs-velvia/"
+  },
+  {
+    "filmId": "kodak-ektachrome-e100",
+    "format": "120",
+    "topRebateText": "KODAK E100",
+    "bottomRebateText": "连续 120 帧号（反转片黑底透光亮字，无 A 半帧号）",
+    "pointerSymbol": "无（或简易透白对位点，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#0D0F12",
+      "textColorHex": "#EBF3F7",
+      "description": "E-6 反转片深邃纯黑 D-max 边框，5000K 灯箱透视下呈明亮冷白微青透光字"
+    },
+    "typographyStyle": "柯达专业线锐利窄体无衬线大写（黑底透光反白）",
+    "evidenceNotes": "Kodak Professional 官方产品页与索引确认 120 规格同样为 KODAK E100。来源：https://kodakprofessional.com/photographers/film/color/kodak-professional-ektachrome-film-e100/531 | https://breadfilm.com/films/kodak-ektachrome-e100/"
+  },
+  {
+    "filmId": "kodak-trix-400",
+    "format": "135",
+    "topRebateText": "KODAK 400TX（早期经典批次常见 KODAK SAFETY FILM 5063 / KODAK TX 5063）",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（经典及部分批次伴随 5063 与 SAFETY FILM，存在年代批次差异）",
+    "pointerSymbol": "▸ / ▴ / △（实心或空心小三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码（仅限商业 24/36 张暗盒；100ft 散装长卷常无 DX 且编号 1–44）",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C4C9CE",
+      "textColorHex": "#1B1D1F",
+      "description": "5000K 灯箱透视下呈微带冷银灰的三醋酸片基，边码为高对比深银黑色"
+    },
+    "typographyStyle": "柯达经典工业感窄体等宽大写，高对比黑字",
+    "evidenceNotes": "存在明确年代批次差异：早期经典 Tri-X Pan 常见 KODAK SAFETY FILM 5063 或 TX 5063，现行 Kodak Professional 官方 Edge Print 为 KODAK 400TX；散装长卷帧号 1–44。来源：https://kodakprofessional.com/photographers/film/black-white/kodak-professional-tri-x-films/515 | https://getbacklit.app/guides/read-film-edge-markings/ | https://www.reddit.com/r/AnalogCommunity/comments/1fdj145/some_info_on_kodak_tx_5063/"
+  },
+  {
+    "filmId": "kodak-trix-400",
+    "format": "120",
+    "topRebateText": "KODAK 400TX",
+    "bottomRebateText": "连续 120 帧号（是否印 SAFETY FILM 或旧四位号存在批次差异/未证实，无 A 半帧号）",
+    "pointerSymbol": "无（或简易对位点，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CFD4D8",
+      "textColorHex": "#1C1E20",
+      "description": "5000K 灯箱透视下呈较 135 略清透的冷银灰片基，深银黑字"
+    },
+    "typographyStyle": "柯达经典窄体无衬线大写",
+    "evidenceNotes": "官方 Edge Print 索引及接触印样资料证实 120 规格为 KODAK 400TX。来源：https://breadfilm.com/films/kodak-tri-x-400/ | https://photondetector.com/tools_ref/filmdata/"
+  },
+  {
+    "filmId": "kodak-tmax-100",
+    "format": "135",
+    "topRebateText": "KODAK 100TMX",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A（长卷内部片号 5052，商业卷是否并印存在批次差异）",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CFD2D8",
+      "textColorHex": "#191B1E",
+      "description": "5000K 灯箱透视下呈洁净中性偏冷微紫灰片基（充分定影水洗后趋于清灰白），锐利深黑字"
+    },
+    "typographyStyle": "柯达现代窄体无衬线大写，笔画锐利干净",
+    "evidenceNotes": "Kodak Professional 官方产品页确认 Edge Print 为 KODAK 100TMX（长卷编号 5052）；据 2026 年报道 T-Max 面临更名 Ektapan 批次风险。来源：https://www.kodakprofessional.com/photographers/film/black-white/kodak-professional-t-max-100-film/525 | https://breadfilm.com/films/kodak-t-max-100/ | https://fujixweekly.com/tag/kodak/"
+  },
+  {
+    "filmId": "kodak-tmax-100",
+    "format": "120",
+    "topRebateText": "KODAK 100TMX",
+    "bottomRebateText": "连续 120 帧号（四位格式代号未证实，无 A 半帧号）",
+    "pointerSymbol": "无（或简易对位点，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D6D9DF",
+      "textColorHex": "#1B1D20",
+      "description": "5000K 灯箱透视下呈高洁净清透微冷灰片基，锐利深黑字"
+    },
+    "typographyStyle": "柯达现代窄体无衬线大写",
+    "evidenceNotes": "官方 Edge Print 索引证实 120 为 KODAK 100TMX；同具 2026 年更名批次预警。来源：https://breadfilm.com/films/kodak-t-max-100/ | https://fujixweekly.com/tag/kodak/"
+  },
+  {
+    "filmId": "kodak-tmax-400",
+    "format": "135",
+    "topRebateText": "KODAK 400TMY-2（2008 年前旧版为 KODAK 400TMY / 5053 TMY）",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A",
+    "pointerSymbol": "▸ / ▴（实心小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C9CDD4",
+      "textColorHex": "#1A1C1F",
+      "description": "5000K 灯箱透视下呈中性偏冷淡紫灰片基，高密度深黑字"
+    },
+    "typographyStyle": "柯达现代窄体无衬线大写",
+    "evidenceNotes": "2008 年新版升级后，官方产品页与 Emulsive 评测均明确证实为 KODAK 400TMY-2；2008 年前旧卷为 400TMY / 5053；注意 2026 年 Ektapan 更名预警。来源：https://www.kodakprofessional.com/photographers/film/black-white/kodak-professional-t-max-400-film/526 | https://emulsive.org/reviews/film-notes-kodak-professional-t-max-400"
+  },
+  {
+    "filmId": "kodak-tmax-400",
+    "format": "120",
+    "topRebateText": "KODAK 400TMY-2",
+    "bottomRebateText": "连续 120 帧号（四位格式代号未证实，无 A 半帧号）",
+    "pointerSymbol": "无（或简易对位点，未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D2D6DC",
+      "textColorHex": "#1B1D20",
+      "description": "5000K 灯箱透视下呈清透中性微冷灰片基，深黑字"
+    },
+    "typographyStyle": "柯达现代窄体无衬线大写",
+    "evidenceNotes": "官方产品页与索引明确证实 120 同样印制 KODAK 400TMY-2。来源：https://www.kodakprofessional.com/photographers/film/black-white/kodak-professional-t-max-400-film/526 | https://breadfilm.com/films/kodak-t-max-400/"
+  },
+  {
+    "filmId": "kodak-double-x-5222",
+    "format": "135",
+    "topRebateText": "EASTMAN 5222（伴随 Keykode 2 字母代码、6 位卷前缀 + 4 位英尺键号及 4 位年份）",
+    "bottomRebateText": "Keykode USS-128 条码 + 每 16 格递增 1 英尺的人工可读键号 + 匹配校验符号（无静态 1 / 1A 帧号）",
+    "pointerSymbol": "•（零帧参考圆点 Zero-Frame Reference Dot）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无静态 ISO 1007 DX；印制电影工业 EASTMAN KEYKODE（USS-128）条码",
+      "position": "齿孔外侧底边，每半英尺重复一次"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#BEC3C7",
+      "textColorHex": "#1F2124",
+      "description": "5000K 灯箱透视下呈经典银盐电影卷中等冷灰片基，灰雾感略高于现代 T-Max，深灰黑点阵/等宽字"
+    },
+    "typographyStyle": "电影卷 Keykode 工业等宽字体 / 微点阵风格",
+    "evidenceNotes": "35mm 黑白电影负片 5222（代号 DXN），采用 EASTMAN KEYKODE 体系，2003 年起印 4 位生产年份；CineStill BwXX 135 实拍边码即原版 5222。来源：https://www.kodak.com/en/motion/page/keykode-numbers/ | https://www.reddit.com/r/AnalogCommunity/comments/nlp3uu/cinestill_bwxx_now_available_in_120_format/ | https://archive.london/journal/film-edge-codes-and-notch-codes/"
+  },
+  {
+    "filmId": "kodak-vision3-250d",
+    "format": "135",
+    "topRebateText": "EASTMAN 5207 / KODAK 5207（伴随 Keykode 代码、10 位键号及 4 位年份）",
+    "bottomRebateText": "Keykode USS-128 条码 + 每半英尺重复键号 + 匹配校验符号（无静态 1 / 1A 帧号）",
+    "pointerSymbol": "•（零帧参考圆点 Zero-Frame Reference Dot）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无静态 ISO 1007 DX；印制电影工业 EASTMAN KEYKODE（USS-128）条码",
+      "position": "齿孔外侧底边，每半英尺重复一次"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D99357",
+      "textColorHex": "#2F190A",
+      "description": "标准 ECN-2 冲洗在 5000K 灯箱下呈明亮偏浅暖琥珀橙罩（若用 C-41 交叉冲洗则更深更红），暗褐黑 Keykode 字样"
+    },
+    "typographyStyle": "电影卷 Keykode 工业等宽字体 / 微点阵风格",
+    "evidenceNotes": "Vision3 250D 35mm 代码为 5207，全系带 Keykode 条码与参考圆点；柯达推出无碳层 AHU 新版 Vision3 后，不同批次片基可能存在细微演进。来源：https://www.kodak.com/content/pdfs/motion/Kodak-Motion-Picture-Products-Price-Catalog-US.pdf | https://www.kodak.com/en/motion/page/keykode-numbers/ | https://irohasphoto.com.au/blogs/news/ecn2-vs-c41-film-process"
+  },
+  {
+    "filmId": "kodak-vision3-250d",
+    "format": "120",
+    "topRebateText": "（无边码 / 空白）",
+    "bottomRebateText": "（无边码 / 空白；市售 120 为第三方 65mm 电影卷裁切分装）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "65mm 原卷外侧齿孔与 65mm Keykode 在裁切至 120 宽度时已被完全切除"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DC985E",
+      "textColorHex": "#DC985E",
+      "description": "5000K 灯箱透视下呈纯净暖琥珀橙罩，无任何文字印记（textColorHex 与片基同色表示空白）"
+    },
+    "typographyStyle": "无（空白边缘）",
+    "evidenceNotes": "柯达不直接生产 120 静态规格 Vision3；社区实拍证实第三方（如 Reflx Lab 等）由 65mm 电影母卷裁切分装的 120 250D 边缘无任何边码（个别定制分装商除外，存在批次差异）。来源：https://www.reddit.com/r/AnalogCommunity/comments/1xggr5z/vision_3_500t_appears_very_underexposed/ | https://www.reddit.com/r/Darkroom/comments/w7mmd6/advice_my_developed_120_film_turned_out_nothing/"
+  },
+  {
+    "filmId": "kodak-vision3-500t",
+    "format": "135",
+    "topRebateText": "EASTMAN 5219 / KODAK 5219（伴随 Keykode 代码、10 位键号及 4 位生产年份如 2024）",
+    "bottomRebateText": "Keykode USS-128 条码 + 每半英尺重复键号 + 匹配校验符号（无静态 1 / 1A 帧号）",
+    "pointerSymbol": "•（零帧参考圆点 Zero-Frame Reference Dot）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无静态 ISO 1007 DX；印制电影工业 EASTMAN KEYKODE（USS-128）条码",
+      "position": "齿孔外侧底边，每半英尺重复一次"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CD7E48",
+      "textColorHex": "#2A1408",
+      "description": "标准 ECN-2 冲洗在 5000K 灯箱下呈暖深琥珀橙罩（略深于 250D），暗褐黑 Keykode 字样"
+    },
+    "typographyStyle": "电影卷 Keykode 工业等宽字体 / 微点阵风格",
+    "evidenceNotes": "Vision3 500T 35mm 代码为 5219，35mmc 与 Reddit 实拍分装卷均清晰可见 EASTMAN 5219 及末尾 4 位生产年份；新版 AHU 无碳层版本存在批次演进。来源：https://www.35mmc.com/23/01/2026/my-2025-on-colour-film-9-rolls-8-emulsions-6-cameras/ | https://www.reddit.com/r/AnalogCommunity/comments/1pguj5g/whole_roll_of_candido_800_came_back_blank_from/ | http://www.davidelkins.com/download/download_files/kodak/H-2_Cinematographers_Field_Guide_6-09.pdf"
+  },
+  {
+    "filmId": "kodak-vision3-500t",
+    "format": "120",
+    "topRebateText": "（无边码 / 空白）",
+    "bottomRebateText": "（无边码 / 空白；市售 120 为第三方 65mm 电影卷裁切分装）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "65mm 原卷外侧齿孔与 Keykode 区域在裁切至 120 宽度时已被切除"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D1834E",
+      "textColorHex": "#D1834E",
+      "description": "5000K 灯箱透视下呈纯净暖琥珀橙罩，无任何文字印记"
+    },
+    "typographyStyle": "无（空白边缘）",
+    "evidenceNotes": "同 250D 120，市售第三方分装 120 Vision3 500T 裁切自 65mm 电影卷，裁切工艺会去除外侧 Keykode，导致片基边码空白（存在分装商差异）。来源：https://www.reddit.com/r/AnalogCommunity/comments/1xggr5z/vision_3_500t_appears_very_underexposed/ | https://www.reddit.com/r/Darkroom/comments/w7mmd6/advice_my_developed_120_film_turned_out_nothing/"
+  },
+  {
+    "filmId": "fuji-c200",
+    "format": "135",
+    "topRebateText": "FUJI CA-200 / FUJI 200（官方手册标型 200，生产号 C74 及以上）",
+    "bottomRebateText": "00 00A ... 1 1A ... 36 36A + 标志性边线：单侧 1 条绿色实线 + 2 条红色虚线",
+    "pointerSymbol": "▸ / →（富士秀气小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DB985B",
+      "textColorHex": "#2A180B",
+      "description": "5000K 灯箱透视下呈明快偏黄的日式富士橙罩，暗褐黑字，单侧伴随绿色实线（#2E6B42）与两条红色虚线（#A6342A）"
+    },
+    "typographyStyle": "富士日本原厂秀气窄体无衬线大写，笔画纤细清秀",
+    "evidenceNotes": "官方技术手册 AF3-0249E 明确记载单侧印有 1 条绿色实线和 2 条红色虚线，标型 200；查表亦记为 FUJI CA-200 / C200。来源：https://asset.fujifilm.com/master/emea/files/2020-10/98c3d5087c253f51c132a5d46059f131/films_c200_datasheet_01.pdf | https://getbacklit.app/guides/read-film-edge-markings/"
+  },
+  {
+    "filmId": "fuji-200",
+    "format": "135",
+    "topRebateText": "FUJI 200",
+    "bottomRebateText": "00 00A ... 1 1A ... 36 36A（无富士红绿边线）",
+    "pointerSymbol": "▸ / ▴（柯达风格小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D48A51",
+      "textColorHex": "#2C1608",
+      "description": "5000K 灯箱透视下呈趋近柯达 Gold 200 的暖琥珀橙罩，暗褐黑字，无彩条"
+    },
+    "typographyStyle": "柯达代工风格窄体等宽大写（非日本富士秀气窄体）",
+    "evidenceNotes": "2021 年 12 月推出美版 Made in USA；实拍证实片基印 FUJI 200 字样，但彻底取消了 C200 的红绿边线，字体、排版、胶带卷轴与光学特征均为柯达代工（Gold 200 同源）风格。来源：https://x-alchemy.app/articles/fujifilm-400-and-200-film | https://www.reddit.com/r/SprocketShots/comments/1gkovn5/i_thought_fuji_film_had_cooler_edge_markings/ | https://www.35mmc.com/11/07/2023/fujifilm-400-made-in-the-usa-vs-kodak-ultramax-400-the-same-or-different/"
+  },
+  {
+    "filmId": "fuji-400",
+    "format": "135",
+    "topRebateText": "FUJI 400（存在地区/过渡批次差异：非美区偶见日产 Superia 边码）",
+    "bottomRebateText": "00 00A ... 1 1A ... 36 36A（美版无富士红绿边线）",
+    "pointerSymbol": "▸ / ▴（柯达风格小三角或箭头指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D58D54",
+      "textColorHex": "#2B1609",
+      "description": "5000K 灯箱透视下呈暖橙罩，35mmc 并排灯箱实测显示其片基色罩较 Kodak UltraMax 400 略浅且微偏黄，暗褐黑字"
+    },
+    "typographyStyle": "柯达代工风格窄体等宽大写",
+    "evidenceNotes": "美版 Made in USA 实拍印 FUJI 400，无红绿边线且排版酷似柯达；35mmc 对比指出其灯箱底色较 UltraMax 400 略浅偏黄；另有用户报告个别批次内含日产 Superia 边码，存在明确产地/批次差异。来源：https://x-alchemy.app/articles/fujifilm-400-and-200-film | https://www.35mmc.com/11/07/2023/fujifilm-400-made-in-the-usa-vs-kodak-ultramax-400-the-same-or-different/ | https://www.reddit.com/r/AnalogCommunity/comments/13jp822/new_fuji_kodak_400_35mm_film_pic_results/"
+  },
+  {
+    "filmId": "fuji-superia-xtra-400",
+    "format": "135",
+    "topRebateText": "FUJI S-400 CH23 H74（旧批次如 FUJI S-400 CH-7 / SUPERIA 400，存在代际差异）",
+    "bottomRebateText": "00 00A 0 0A 1 1A ... 36 36A + 张数 36 + 双侧各 1 条红色实线与 1 条绿色短虚线",
+    "pointerSymbol": "▸ / →（富士秀气小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D48854",
+      "textColorHex": "#2A170B",
+      "description": "5000K 灯箱透视下呈略带微红调的富士暖橙罩，暗褐黑字，双侧伴随红实线（#A83228）与绿短虚线（#2D6E45）"
+    },
+    "typographyStyle": "富士日本原厂秀气窄体无衬线大写",
+    "evidenceNotes": "官方手册 AF3-0217E 明确记载标型 S-400、代号 CH23、生产号 H74 及双侧红实线 + 绿短虚线，并说明新版冲洗后色罩较老版略偏红；旧版手册为 CH-7。来源：https://asset.fujifilm.com/master/emea/files/2020-10/9a958fdcc6bd1442a06f71e134b811f6/films_superia-xtra400_datasheet_01.pdf | https://www.scribd.com/document/499160198/superia-xtra400-datasheet | http://gastonline.free.fr/Files/Film%20frame%2035mm/FujifilmNotchCodes.pdf"
+  },
+  {
+    "filmId": "fuji-superia-premium-400",
+    "format": "135",
+    "topRebateText": "FUJI 400 / SUPERIA 体系（精确逐字符原样未证实，存在批次差异）",
+    "bottomRebateText": "00 00A ... 1 1A ... 27/36（27 张或 36 张；具体红绿边线样式未证实）",
+    "pointerSymbol": "▸ / →（富士小箭头/三角，未完全证实）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D68D56",
+      "textColorHex": "#2B170A",
+      "description": "5000K 灯箱透视下呈典型日产富士 C-41 暖橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "富士日本原厂秀气窄体无衬线大写",
+    "evidenceNotes": "日本本土在产 Superia 400 衍生款（27/36 张，三醋酸片基）；调研资料未逐字转录其片基边码原文与边线规则，精确字符标注「未证实」，建议采购实卷扫描核验。来源：https://en.wikipedia.org/wiki/List_of_photographic_films | https://www.reddit.com/r/AnalogCommunity/comments/1t50kfl/fujifilm_400_containing_superia/ | https://www.reddit.com/r/AnalogCommunity/comments/hetppw/does_anyone_know_anything_about_this_film_cant/"
+  },
+  {
+    "filmId": "fuji-pro-400h",
+    "format": "135",
+    "topRebateText": "FUJI PRO 400H（早期前身/数据表代号 NPH，存在代际批次差异）",
+    "bottomRebateText": "00 00A ... 1 1A ... 36 36A + 乳剂批号（如 123 起，存在批次差异）",
+    "pointerSymbol": "▸ / →（富士小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DA9862",
+      "textColorHex": "#2C180B",
+      "description": "5000K 灯箱透视下呈柔和偏亮浅橙色罩（第四感色层特征），暗褐黑字"
+    },
+    "typographyStyle": "富士专业线秀气窄体无衬线大写",
+    "evidenceNotes": "官方手册 AF3-176E 标示 [PRO 400H]，乳剂号 123 起，135 片基厚 122 µm；早期谱系沿用 NPH；135 已于 2021 年 1 月停产。来源：https://asset.fujifilm.com/master/emea/files/2020-10/a6cb96275e4957ddc7b3ca932b7755e5/films_pro-400h_datasheet_01.pdf | https://photondetector.com/tools_ref/filmdata/ | https://www.ishootfujifilm.com/film-101/articles/anatomy-of-a-film-camera"
+  },
+  {
+    "filmId": "fuji-pro-400h",
+    "format": "120",
+    "topRebateText": "FUJI PRO 400H（早期为 NPH / NEW NPH，存在代际批次差异）",
+    "bottomRebateText": "连续 120 帧号 1 至 19 + 乳剂批号（无 A 半帧号）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DF9F6C",
+      "textColorHex": "#2E1A0C",
+      "description": "5000K 灯箱透视下呈 98 µm 较薄片基特有的清透浅橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "富士专业线秀气窄体无衬线大写",
+    "evidenceNotes": "官方手册 AF3-176E 确认 120 片基厚 98 µm，遵循富士 120 连续 1–19 帧号体系；2021 年底停产。来源：https://asset.fujifilm.com/master/emea/files/2020-10/a6cb96275e4957ddc7b3ca932b7755e5/films_pro-400h_datasheet_01.pdf | http://gastonline.free.fr/Files/Film%20frame%2035mm/FujifilmNotchCodes.pdf"
+  },
+  {
+    "filmId": "fuji-provia-100f",
+    "format": "135",
+    "topRebateText": "FUJI RDPIII / FUJI RDP III（常伴 PROVIA 100F 标识）",
+    "bottomRebateText": "1 1A 2 2A ... 36 36A + 张数 36 + 乳剂号（如 001 系；黑底透白字）",
+    "pointerSymbol": "▸ / →（透白小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码（反转片黑底透白条码）",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#0B0C0F",
+      "textColorHex": "#EEF0F5",
+      "description": "E-6 反转片高密度纯黑 D-max 边框，5000K 灯箱透视下呈高亮冷白微带极淡品红中性光字"
+    },
+    "typographyStyle": "富士专业反转片精致细窄体无衬线大写（黑底透光反白）",
+    "evidenceNotes": "官方 Data Guide 确认 135 边码含 FUJI RDPIII、乳剂系列 001、张数 36 及 DX 条码；查表亦列 PROVIA 100F。来源：http://gastonline.free.fr/Files/Film%20frame%2035mm/FujifilmNotchCodes.pdf | https://getbacklit.app/guides/read-film-edge-markings/ | https://asset.fujifilm.com/master/emea/files/2020-10/2c27854d5609945fbe7e48afc61f815d/films_provia-100f_datasheet_01.pdf"
+  },
+  {
+    "filmId": "fuji-provia-100f",
+    "format": "120",
+    "topRebateText": "FUJI RDPIII / FUJI RDP III（PROVIA 100F）",
+    "bottomRebateText": "连续 120 帧号 1 至 19 + 乳剂号（黑底透白字，无 A 半帧号）",
+    "pointerSymbol": "无（或极简透白对位点）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#0A0B0E",
+      "textColorHex": "#F0F2F6",
+      "description": "E-6 反转片深邃纯黑 D-max 边框，5000K 灯箱透视下呈明亮透白字"
+    },
+    "typographyStyle": "富士专业反转片精致细窄体无衬线大写（黑底透光反白）",
+    "evidenceNotes": "Fujifilm 专业手册明确证实 120 规格 RDPIII 印制 1 through 19 连续帧号。来源：http://gastonline.free.fr/Files/Film%20frame%2035mm/FujifilmNotchCodes.pdf | https://photondetector.com/tools_ref/filmdata/"
+  },
+  {
+    "filmId": "fuji-velvia-50",
+    "format": "135",
+    "topRebateText": "FUJI RVP 50 / FUJI RVP50（初代停产版 Velvia 50 印 FUJI RVP）",
+    "bottomRebateText": "1 1A 2 2A ... 36 36A + 张数 36 + 乳剂号（初代 501 系；黑底透白字）",
+    "pointerSymbol": "▸ / →（透白小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码（反转片黑底透白条码）",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#08090B",
+      "textColorHex": "#EAF4EF",
+      "description": "E-6 反转片极深纯黑 D-max 边框，5000K 灯箱透视下呈明亮透白微带极淡青绿感"
+    },
+    "typographyStyle": "富士专业反转片精致细窄体无衬线大写（黑底透光反白）",
+    "evidenceNotes": "存在初代停产版（RVP，501 系）与现行版（RVP50 / RVP 50）批次差异，同系 Velvia 100 手册格式为 FUJI RVP 100。来源：https://photondetector.com/tools_ref/filmdata/ | http://gastonline.free.fr/Files/Film%20frame%2035mm/FujifilmNotchCodes.pdf | https://archive.london/journal/kodachrome-vs-ektachrome-vs-velvia/"
+  },
+  {
+    "filmId": "fuji-velvia-50",
+    "format": "120",
+    "topRebateText": "FUJI RVP 50 / FUJI RVP50（初代停产版为 FUJI RVP）",
+    "bottomRebateText": "连续 120 帧号 1 至 19 + 乳剂号（黑底透白字，无 A 半帧号）",
+    "pointerSymbol": "无（或极简透白对位点）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#08090B",
+      "textColorHex": "#ECF5F1",
+      "description": "E-6 反转片极深纯黑 D-max 边框，5000K 灯箱透视下呈高亮透白微青绿字"
+    },
+    "typographyStyle": "富士专业反转片精致细窄体无衬线大写（黑底透光反白）",
+    "evidenceNotes": "遵循 Fujifilm 120 反转片 1–19 连续编号规范，注意初代 RVP 与现行 RVP50 批次差异。来源：http://gastonline.free.fr/Files/Film%20frame%2035mm/FujifilmNotchCodes.pdf | https://photondetector.com/tools_ref/filmdata/"
+  },
+  {
+    "filmId": "fuji-acros-ii",
+    "format": "135",
+    "topRebateText": "FUJI 100 ACROS II（精确字距及是否带 NEOPAN 存在批次复核需求）",
+    "bottomRebateText": "1 1A ... 36 36A（标志性物理特征：显影后字迹与数字密度极浅）",
+    "pointerSymbol": "▸ / →（极浅灰小箭头或三角，未完全证实）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 光学 DX 条码（显影密度同样明显偏浅）",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D8DCE0",
+      "textColorHex": "#6A7078",
+      "description": "5000K 灯箱透视下呈清澈中性微冷灰片基，边码呈标志性低密度浅灰而非漆黑"
+    },
+    "typographyStyle": "无衬线大写（社区推测系英国代工产线整饰，低密度柔和灰影质感）",
+    "evidenceNotes": "多位实拍用户证实 Acros II 在显影完全正常时边码仍极为浅淡；社区技术讨论推测系英国外包产线使用橙色光源印码且 Acros II 对红光敏感度较低所致。来源：https://www.reddit.com/r/AnalogCommunity/comments/1y0zgzk/is_my_xtol_dead/ | https://www.reddit.com/r/AnalogCommunity/comments/1veq8po/bw_negative_looks_properly_developed_but_film/ | https://www.reddit.com/r/filmphotography/comments/1qodvty/is_this_fuji_acros_ii_under_developed/"
+  },
+  {
+    "filmId": "fuji-acros-ii",
+    "format": "120",
+    "topRebateText": "FUJI 100 ACROS II（精确排版建议实拍复核）",
+    "bottomRebateText": "连续 120 帧号（具体上限未证实，大概率遵循 1–19；字迹极浅，无 A 半帧号）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#E2E5E9",
+      "textColorHex": "#737982",
+      "description": "5000K 灯箱透视下呈高透清澈片基，边码呈极低密度浅灰色（甚至近乎难以辨认）"
+    },
+    "typographyStyle": "无衬线大写，低反差微弱显影质感",
+    "evidenceNotes": "多位 120 实拍用户确认 Acros II 120 边码异常浅淡属正常出厂特性。来源：https://www.reddit.com/r/AnalogCommunity/comments/1veq8po/bw_negative_looks_properly_developed_but_film/"
+  },
+  {
+    "filmId": "ilford-hp5-400",
+    "format": "135",
+    "topRebateText": "ILFORD HP5 PLUS",
+    "bottomRebateText": "1 1A 2 2A ... 36 36A（粗体全帧数字 + 半帧字母 A；注：电影长卷版为 ILFORD SAFETY FILM）",
+    "pointerSymbol": "▸ / →（粗实小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C2C7CC",
+      "textColorHex": "#18191B",
+      "description": "5000K 灯箱透视下呈 0.125 mm 中性冷灰三醋酸片基（专为灯箱评估反差设计），边码高密度黑亮醒目"
+    },
+    "typographyStyle": "伊尔福标志性粗体几何无衬线大写，全帧数字浑厚醒目",
+    "evidenceNotes": "官方规格与实拍均确认 135 为 0.125 mm 灰底片基、ILFORD HP5 PLUS 字样、粗体全帧号 + 半帧字母及底边光学 DX 条码。来源：https://emulsive.org/reviews/film-reviews/ilford-film-reviews/ilford-hp5-plus-in-35mm-120-and-sheet-formats | https://getbacklit.app/guides/read-film-edge-markings/ | https://hardfault.life/p/foto100"
+  },
+  {
+    "filmId": "ilford-hp5-400",
+    "format": "120",
+    "topRebateText": "ILFORD HP5 PLUS",
+    "bottomRebateText": "连续粗体 120 帧号 1 至 19（无 A 半帧号）",
+    "pointerSymbol": "无（或极简几何分隔点）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DCE0E4",
+      "textColorHex": "#1A1B1D",
+      "description": "5000K 灯箱透视下呈 0.110 mm 清澈透明三醋酸片基（明显比 135 更亮更透），高密度粗黑字"
+    },
+    "typographyStyle": "伊尔福粗体几何无衬线大写",
+    "evidenceNotes": "明确区分于 135 灰底片基：120 采用 0.110 mm 清澈三醋酸片基（防光晕层显影后完全褪清），边缘固定印制 1 至 19 帧号。来源：https://emulsive.org/reviews/film-reviews/ilford-film-reviews/ilford-hp5-plus-in-35mm-120-and-sheet-formats"
+  },
+  {
+    "filmId": "ilford-fp4-125",
+    "format": "135",
+    "topRebateText": "ILFORD FP4 PLUS",
+    "bottomRebateText": "1 1A 2 2A ... 36 36A（粗体全帧数字 + 半帧字母 A）",
+    "pointerSymbol": "▸ / →（粗实小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C5CACF",
+      "textColorHex": "#18191B",
+      "description": "5000K 灯箱透视下呈 0.125 mm 中性灰底三醋酸片基，高密度粗黑字"
+    },
+    "typographyStyle": "伊尔福粗体几何无衬线大写",
+    "evidenceNotes": "官方 FP4 Plus 技术手册确认 35mm 为 0.125 mm 中性灰底片基、粗体全帧号及半帧字母；商业暗盒带底边 DX 条码。来源：https://www.scribd.com/document/501836350/FP4Plus | https://getbacklit.app/guides/read-film-edge-markings/ | https://hardfault.life/p/foto100"
+  },
+  {
+    "filmId": "ilford-fp4-125",
+    "format": "120",
+    "topRebateText": "ILFORD FP4 PLUS",
+    "bottomRebateText": "连续粗体 120 帧号 1 至 19（无 A 半帧号）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DFE3E7",
+      "textColorHex": "#1A1B1D",
+      "description": "5000K 灯箱透视下呈 0.110 mm 清澈透明三醋酸片基，粗黑字"
+    },
+    "typographyStyle": "伊尔福粗体几何无衬线大写",
+    "evidenceNotes": "官方技术手册明确证实 120 采用 0.110 mm 清澈三醋酸片基，边缘编号 1 至 19 以适配所有中画幅规格。来源：https://www.scribd.com/document/501836350/FP4Plus"
+  },
+  {
+    "filmId": "ilford-delta-400",
+    "format": "135",
+    "topRebateText": "ILFORD DELTA 400（部分批次含 PRO / PROFESSIONAL，存在批次差异）",
+    "bottomRebateText": "1 1A 2 2A ... 36 36A（粗体全帧数字 + 半帧字母 A）",
+    "pointerSymbol": "▸ / →（小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C4C6CE",
+      "textColorHex": "#191A1D",
+      "description": "5000K 灯箱透视下呈中性微冷灰底片基（若水洗不足偶带极淡紫粉倾向），高密度粗黑字"
+    },
+    "typographyStyle": "伊尔福粗体几何无衬线大写",
+    "evidenceNotes": "查表确认主标识为 ILFORD DELTA 400，具备 Ilford 35mm 标准底边 DX 条码；是否附带 PROFESSIONAL 后缀存在批次差异。来源：https://getbacklit.app/guides/read-film-edge-markings/ | https://hardfault.life/p/foto100"
+  },
+  {
+    "filmId": "ilford-delta-400",
+    "format": "120",
+    "topRebateText": "ILFORD DELTA 400（后缀存在批次差异）",
+    "bottomRebateText": "连续粗体 120 帧号 1 至 19（遵循 Ilford 120 规范，无 A 半帧号）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DCDDE3",
+      "textColorHex": "#1B1C1F",
+      "description": "5000K 灯箱透视下呈清澈透明微冷片基，粗黑字"
+    },
+    "typographyStyle": "伊尔福粗体几何无衬线大写",
+    "evidenceNotes": "遵循 Ilford 120 透明片基与 1–19 连续编号规范；Delta 400 120 具体后缀字符建议复核实拍批次。来源：https://getbacklit.app/guides/read-film-edge-markings/ | https://emulsive.org/reviews/film-reviews/ilford-film-reviews/ilford-hp5-plus-in-35mm-120-and-sheet-formats"
+  },
+  {
+    "filmId": "ilford-xp2-400",
+    "format": "135",
+    "topRebateText": "ILFORD XP2 SUPER（存在批次差异：简表作 XP2，部分批次含 400）",
+    "bottomRebateText": "1 1A 2 2A ... 36 36A",
+    "pointerSymbol": "▸ / →（小箭头或三角指向对应画幅）",
+    "dxBarcode": {
+      "present": true,
+      "type": "ISO 1007 双轨光学 DX 条码（适配 C-41 彩扩机自动识别）",
+      "position": "下排齿孔外侧底边"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#B897A0",
+      "textColorHex": "#2A1A20",
+      "description": "5000K 灯箱透视下呈标志性粉红至红褐色 C-41 染料片基（无彩负橙罩），暗紫褐黑字"
+    },
+    "typographyStyle": "伊尔福粗体几何无衬线大写",
+    "evidenceNotes": "官方 XP2 Super Factsheet 明确描述：正确 C-41 冲洗后的底片呈粉红色或红褐色（pink or red-brown），略深于普通银盐黑白底片。来源：https://www.fotoimpex.de/shop/images/products/media/18260_2_XP%202%20Super%20Factsheet%20(Englisch).pdf | https://photondetector.com/tools_ref/filmdata/"
+  },
+  {
+    "filmId": "ilford-xp2-400",
+    "format": "120",
+    "topRebateText": "ILFORD XP2 SUPER（存在批次差异）",
+    "bottomRebateText": "连续粗体 120 帧号 1 至 19（无 A 半帧号）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C7A9B1",
+      "textColorHex": "#2E1D23",
+      "description": "5000K 灯箱透视下呈略透亮的粉紫红褐 C-41 染料片基，暗紫褐黑字"
+    },
+    "typographyStyle": "伊尔福粗体几何无衬线大写",
+    "evidenceNotes": "官方 Factsheet 明确证实 120 规格边缘编号为 1 至 19，且片基呈粉红/红褐染料色泽（勿与背纸红色 C-41 封条混淆）。来源：https://www.fotoimpex.de/shop/images/products/media/18260_2_XP%202%20Super%20Factsheet%20(Englisch).pdf"
+  },
+  {
+    "filmId": "cinestill-800t",
+    "format": "135",
+    "topRebateText": "CINESTILL 800T（早期批次曾保留 EASTMAN 5219 Keykode，现代定制版为 CineStill 定制边码）",
+    "bottomRebateText": "定制静态帧号（现代批次多为 1 1A ... 36，早期批次为 5219 电影键号；精确排版存在批次差异）",
+    "pointerSymbol": "▸ / 无（存在批次差异，未完全证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "存在批次差异 / 未证实全批次含标准 ISO 1007 光学 DX 条码",
+      "position": "现代定制整饰不同于柯达标准 35mm 排版"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#C97646",
+      "textColorHex": "#281308",
+      "description": "5000K 灯箱透视下呈无碳层 Vision3 500T 经 C-41 冲洗后的浓暖红橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "CineStill 定制无衬线大写（明显区别于标准柯达窄体及传统电影 Keykode）",
+    "evidenceNotes": "CineStill 向柯达定制无碳层 5219 母卷并采用外部整饰，现代改制版具备独立 CINESTILL 800T 定制边码，区别于第三方分装卷的 EASTMAN 5219。来源：https://getbacklit.app/guides/read-film-edge-markings/ | http://www.alexluyckx.com/blog/2020/01/27/film-review-blog-no-55-cinestill-800t/ | https://www.reddit.com/r/analog/comments/12a4ole/weekly_ask_anything_about_analog_photography_week/"
+  },
+  {
+    "filmId": "cinestill-800t",
+    "format": "120",
+    "topRebateText": "CINESTILL 800T（精确大小写与排版未证实，存在批次差异）",
+    "bottomRebateText": "120 定制编号（具体编号范围未证实，无 A 半帧号）",
+    "pointerSymbol": "无（未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CE7D4D",
+      "textColorHex": "#2A1509",
+      "description": "5000K 灯箱透视下呈三醋酸无碳层 C-41 浓暖橙色罩，暗褐黑字"
+    },
+    "typographyStyle": "CineStill 定制无衬线字体（非柯达标准排版）",
+    "evidenceNotes": "120 版裁切自无碳层三醋酸母卷，其整饰与背纸均非柯达体系；缺乏逐字实拍转录，精确 120 边码字符标注「未证实」。来源：https://emulsive.org/articles/every-single-film-stock-still-made-today-part-1-adox-to-dubblefilm | https://www.reddit.com/r/analog/comments/12a4ole/weekly_ask_anything_about_analog_photography_week/"
+  },
+  {
+    "filmId": "cinestill-400d",
+    "format": "135",
+    "topRebateText": "CINESTILL 400D（精确大小写及副标未证实，存在批次差异）",
+    "bottomRebateText": "定制静态帧号（部分早期/关联讨论提及 Eastman 母卷特征，精确排版未证实）",
+    "pointerSymbol": "未证实",
+    "dxBarcode": {
+      "present": false,
+      "type": "未证实（存在批次差异）",
+      "position": "未证实"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CF814B",
+      "textColorHex": "#2A1508",
+      "description": "5000K 灯箱透视下呈暖金琥珀色 C-41 橙罩（曲线接近 Vision3 250D），暗褐黑字"
+    },
+    "typographyStyle": "CineStill 定制无衬线字体（未完全证实）",
+    "evidenceNotes": "曲线贴近 Vision3 250D 且带定制边码；部分渠道目录标注已停产，精确逐字排版建议采购实卷复核。来源：https://apps.apple.com/br/app/fotufilm/id6792911908?l=en-GB&platform=tv | https://www.reddit.com/r/AnalogCommunity/comments/1hfoifc/what_film_stocks_will_be_released_new_or_brought/ | https://nicefilmclub.com/film/brand/kentmere"
+  },
+  {
+    "filmId": "cinestill-400d",
+    "format": "120",
+    "topRebateText": "CINESTILL 400D（未证实精确排版）",
+    "bottomRebateText": "120 编号（未证实，无 A 半帧号）",
+    "pointerSymbol": "无（未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#D48853",
+      "textColorHex": "#2C1609",
+      "description": "5000K 灯箱透视下呈暖金琥珀色 C-41 橙罩，暗褐黑字"
+    },
+    "typographyStyle": "CineStill 定制无衬线字体（未证实）",
+    "evidenceNotes": "部分渠道已列为停产，且缺乏公开 120 实拍边码逐字转录，严格标注「未证实」。来源：https://nicefilmclub.com/film/brand/kentmere"
+  },
+  {
+    "filmId": "fomapan-400",
+    "format": "135",
+    "topRebateText": "ULTRA 400（原厂 24/36 张暗盒；100ft 散装长卷与分装卷无任何边码）",
+    "bottomRebateText": "高频递增帧号（实拍发现部分批次每半格 35mm 递增 1 个数字，非常规 1 / 1A；散装卷空白）",
+    "pointerSymbol": "未证实（多为纯数字或极简符号）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无（或未证实）",
+      "position": "常规福马 135 不印 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#B4C0CA",
+      "textColorHex": "#1C2024",
+      "description": "5000K 灯箱透视下呈 0.125 mm 标志性灰蓝色三醋酸片基，深黑字"
+    },
+    "typographyStyle": "东欧工业简洁无衬线大写",
+    "evidenceNotes": "FOMA 官方技术手册（04/23）明确记载识别边码为 ULTRA 400（非 FOMAPAN 400），35mm 为灰/灰蓝三醋酸片基；社区实拍证实其 24 张卷存在每半格递增数字的特殊排版，且散装长卷与分装卷无边码。来源：https://www.foma.cz/en/fomapan-400 | https://www.reddit.com/r/AnalogCommunity/comments/1ivs6zx/fomapan_400_edge_numbering/ | https://www.reddit.com/r/analog/comments/1xq7y3t/mp_foma_400_35mm_detective_on_destroyed_35mm_film/"
+  },
+  {
+    "filmId": "fomapan-400",
+    "format": "120",
+    "topRebateText": "ULTRA 400",
+    "bottomRebateText": "连续 120 帧号（具体上限未证实，无 A 半帧号）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#E5E8EC",
+      "textColorHex": "#1B1D20",
+      "description": "5000K 灯箱透视下呈 0.10 mm 极度清澈透明的聚酯（PET）片基（与 135 灰蓝片基截然不同），深黑字"
+    },
+    "typographyStyle": "东欧工业简洁无衬线大写",
+    "evidenceNotes": "官方技术手册（04/23）明确记载 120 边码为 ULTRA 400，且采用 0.1 mm 透明聚酯片基（防光晕色层冲洗后褪清）。来源：https://www.foma.cz/en/fomapan-400 | https://www.scribd.com/document/742434559/fomapan-400-1"
+  },
+  {
+    "filmId": "lucky-shd-100",
+    "format": "135",
+    "topRebateText": "存在批次差异（老批次 SHD 系列曾印 LUCKY SHD... NEW；近年散装及大量新批次无边码）",
+    "bottomRebateText": "存在批次差异（老批次带帧号，近年散装及多批新卷完全空白）",
+    "pointerSymbol": "无（或未证实）",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#E2E6EA",
+      "textColorHex": "#222428",
+      "description": "5000K 灯箱透视下呈高透明度清澈片基（常被用于黑白反转冲洗），若有边码呈暗黑字"
+    },
+    "typographyStyle": "简易无衬线大写（老批次）/ 空白（新批次）",
+    "evidenceNotes": "社区实拍证实近年散装及多批 135 乐凯 SHD 100/400 无任何边码且片基清澈；2005 年老批次（如 SHD400）曾清晰印制 LUCKY SHD400 NEW。来源：https://www.reddit.com/r/AnalogCommunity/comments/1wtkpcz/film_stocks_with_no_edge_markings/ | https://randomphoto.blogspot.com/2024/05/"
+  },
+  {
+    "filmId": "lucky-shd-100",
+    "format": "120",
+    "topRebateText": "未证实 / 存在批次差异（同系近年 120 批次如 SHD 400 被社区报告完全无边码，现行 120 SHD 100 精确字样未证实）",
+    "bottomRebateText": "未证实（无 A 半帧号）",
+    "pointerSymbol": "无",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#E5E8EC",
+      "textColorHex": "#222428",
+      "description": "5000K 灯箱透视下呈高透明度清澈片基"
+    },
+    "typographyStyle": "空白或简易无衬线字体（未证实统一版式）",
+    "evidenceNotes": "社区反馈近年乐凯 SHD 120（如 SHD 400）常见无边码且片基清透，而老批次 SHD 系列曾有印字；现行 120 SHD 100 精确边码未证实，建议软件默认提供透明无字预设并实拍校准。来源：https://www.reddit.com/r/AnalogCommunity/comments/1wtkpcz/film_stocks_with_no_edge_markings/ | https://randomphoto.blogspot.com/2024/05/"
+  },
+  {
+    "filmId": "shanghai-gp3-100",
+    "format": "120",
+    "topRebateText": "未证实",
+    "bottomRebateText": "未证实（无 A 半帧号）",
+    "pointerSymbol": "未证实",
+    "dxBarcode": {
+      "present": false,
+      "type": "无",
+      "position": "120 规格无齿孔、无 35mm 光学 DX 条码"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#DCDFE3",
+      "textColorHex": "#1F2124",
+      "description": "推测常规黑白清灰片基（未获实拍扫描校色）"
+    },
+    "typographyStyle": "未证实",
+    "evidenceNotes": "仅确认上海 GP3 100 120 黑白负片规格，现有调研资料缺乏已冲洗底片片基边码实拍扫描或官方技术文档实证，严禁臆造文字，建议采购实卷冲洗扫描补齐。来源：https://nicefilmclub.com/film/brand/kentmere"
+  },
+  {
+    "filmId": "shanghai-gp3-100",
+    "format": "135",
+    "topRebateText": "未证实",
+    "bottomRebateText": "未证实",
+    "pointerSymbol": "未证实",
+    "dxBarcode": {
+      "present": false,
+      "type": "未证实",
+      "position": "未证实"
+    },
+    "visualPalette": {
+      "rebateBgHex": "#CFD3D8",
+      "textColorHex": "#1F2124",
+      "description": "推测常规黑白片基（未获实拍扫描校色）"
+    },
+    "typographyStyle": "未证实",
+    "evidenceNotes": "现有调研资料缺乏 135 规格上海 GP3 100 冲洗后片基边码实证，严格标注未证实。来源：https://nicefilmclub.com/film/brand/kentmere"
+  }
+]

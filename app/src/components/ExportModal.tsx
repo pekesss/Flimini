@@ -20,6 +20,10 @@ import {
 import ColorGradeFilter from "./ColorGradeFilter";
 import { loadAppSettings } from "../settings";
 import {
+  formatFrameRebateLabels,
+  resolveFilmRebateSpec,
+} from "../data/filmRebates";
+import {
   computeStraightenScale,
   getBrandAccent,
   hasColorEdits,
@@ -582,6 +586,13 @@ export default function ExportModal({
       error: null,
     });
     try {
+      const activeRebateSpec =
+        watermark.enabled && watermark.style === "sprocket_135"
+          ? resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "135")
+          : watermark.enabled && watermark.style === "rebate_120"
+          ? resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "120")
+          : null;
+
       await invoke<number>("export_roll_photos", {
         request: {
           rollId: roll.id,
@@ -593,7 +604,10 @@ export default function ExportModal({
           namingRule,
           writeExif,
           border,
-          watermark,
+          watermark: {
+            ...watermark,
+            rebateSpec: activeRebateSpec,
+          },
         },
       });
     } catch (err) {
@@ -619,6 +633,14 @@ export default function ExportModal({
   const filmText = watermark.showFilm ? roll.filmStock.trim() : "";
   const noteText = watermark.customNote.trim();
   const frameNum = previewPhoto?.frameIndex ?? 1;
+  const rebate135Spec = useMemo(
+    () => resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "135"),
+    [watermark.showFilm, roll.filmStock]
+  );
+  const rebate120Spec = useMemo(
+    () => resolveFilmRebateSpec(watermark.showFilm ? roll.filmStock : "", "120"),
+    [watermark.showFilm, roll.filmStock]
+  );
 
   return (
     <div
@@ -991,6 +1013,14 @@ export default function ExportModal({
                       {watermark.enabled && watermark.style === "sprocket_135" && (() => {
                         const isPortrait = previewLayout.photoH > previewLayout.photoW;
                         const holes = Array.from({ length: 9 }, (_, i) => i);
+                        const spec = rebate135Spec;
+                        const labels = formatFrameRebateLabels(spec, frameNum);
+                        const txtStyle = {
+                          color: spec.textColorHex,
+                          opacity: spec.textOpacity,
+                          fontWeight: spec.fontWeight === "bold" ? 700 : 600,
+                          fontFamily: "FliminiMono, monospace",
+                        } as const;
                         if (isPortrait) {
                           const bandW = previewLayout.offsetX;
                           const mm = previewLayout.photoH / 36.0;
@@ -1026,27 +1056,24 @@ export default function ExportModal({
                                     }}
                                   />
                                 ))}
-                                <div
-                                  style={{
-                                    position: "absolute",
-                                    right: Math.max(2, bandW * 0.06),
-                                    top: previewLayout.offsetY + 4,
-                                    bottom: previewLayout.offsetY + 4,
-                                    color: "#B28638",
-                                    fontFamily: "FliminiMono, monospace",
-                                    fontSize: Math.max(5, bandW * 0.17),
-                                    letterSpacing: "0.12em",
-                                    writingMode: "vertical-rl",
-                                  }}
-                                  className="flex items-center justify-between uppercase leading-none"
-                                >
-                                  <span className="truncate">
-                                    {String(frameNum).padStart(2, "0")}
-                                  </span>
-                                  <span className="shrink-0">
-                                    {String(frameNum).padStart(2, "0")}A
-                                  </span>
-                                </div>
+                                {!spec.blankRebate && (labels.primary || labels.secondary) && (
+                                  <div
+                                    style={{
+                                      ...txtStyle,
+                                      position: "absolute",
+                                      right: Math.max(2, bandW * 0.06),
+                                      top: previewLayout.offsetY + 4,
+                                      bottom: previewLayout.offsetY + 4,
+                                      fontSize: Math.max(5, bandW * 0.17),
+                                      letterSpacing: "0.12em",
+                                      writingMode: "vertical-rl",
+                                    }}
+                                    className="flex items-center justify-between uppercase leading-none"
+                                  >
+                                    <span className="truncate">{labels.primary}</span>
+                                    <span className="shrink-0">{labels.secondary}</span>
+                                  </div>
+                                )}
                               </div>
 
                               <div
@@ -1059,27 +1086,26 @@ export default function ExportModal({
                                 }}
                                 className="overflow-hidden"
                               >
-                                <div
-                                  style={{
-                                    position: "absolute",
-                                    left: Math.max(2, bandW * 0.06),
-                                    top: previewLayout.offsetY + 4,
-                                    bottom: previewLayout.offsetY + 4,
-                                    color: "#E5A93B",
-                                    fontFamily: "FliminiMono, monospace",
-                                    fontSize: Math.max(5.5, bandW * 0.18),
-                                    letterSpacing: "0.14em",
-                                    writingMode: "vertical-rl",
-                                  }}
-                                  className="flex items-center justify-between uppercase leading-none"
-                                >
-                                  <span className="truncate">
-                                    {String(frameNum).padStart(2, "0")}A {filmText}
-                                  </span>
-                                  <span className="shrink-0 opacity-75">
-                                    ▶ {String(frameNum).padStart(2, "0")}
-                                  </span>
-                                </div>
+                                {!spec.blankRebate && (spec.topText || spec.emulsionCode) && (
+                                  <div
+                                    style={{
+                                      ...txtStyle,
+                                      position: "absolute",
+                                      left: Math.max(2, bandW * 0.06),
+                                      top: previewLayout.offsetY + 4,
+                                      bottom: previewLayout.offsetY + 4,
+                                      fontSize: Math.max(5.5, bandW * 0.18),
+                                      letterSpacing: "0.14em",
+                                      writingMode: "vertical-rl",
+                                    }}
+                                    className="flex items-center justify-between uppercase leading-none"
+                                  >
+                                    <span className="truncate">{spec.topText}</span>
+                                    {spec.emulsionCode && (
+                                      <span className="shrink-0 opacity-80">{spec.emulsionCode}</span>
+                                    )}
+                                  </div>
+                                )}
                                 {holes.map((i) => (
                                   <span
                                     key={i}
@@ -1118,6 +1144,18 @@ export default function ExportModal({
                               }}
                               className="overflow-hidden"
                             >
+                              {spec.stripePreset === "fuji_superia_400" && (
+                                <div className="pointer-events-none absolute inset-x-0 top-[1.5px] flex flex-col gap-[1px]">
+                                  <span className="h-[1.5px] w-full bg-[#C93B30]" />
+                                  <span
+                                    style={{
+                                      backgroundImage:
+                                        "repeating-linear-gradient(90deg, #34A853 0px, #34A853 6px, transparent 6px, transparent 11px)",
+                                    }}
+                                    className="h-[1.2px] w-full"
+                                  />
+                                </div>
+                              )}
                               {holes.map((i) => (
                                 <span
                                   key={i}
@@ -1132,26 +1170,25 @@ export default function ExportModal({
                                   }}
                                 />
                               ))}
-                              <div
-                                style={{
-                                  position: "absolute",
-                                  left: previewLayout.offsetX + 4,
-                                  right: previewLayout.offsetX + 4,
-                                  bottom: Math.max(2, bandH * 0.06),
-                                  color: "#E5A93B",
-                                  fontFamily: "FliminiMono, monospace",
-                                  fontSize: Math.max(5.5, bandH * 0.18),
-                                  letterSpacing: "0.14em",
-                                }}
-                                className="flex items-center justify-between uppercase leading-none"
-                              >
-                                <span className="truncate">
-                                  {String(frameNum).padStart(2, "0")}A {filmText}
-                                </span>
-                                <span className="shrink-0 opacity-75">
-                                  ▶ {String(frameNum).padStart(2, "0")}
-                                </span>
-                              </div>
+                              {!spec.blankRebate && (spec.topText || spec.emulsionCode) && (
+                                <div
+                                  style={{
+                                    ...txtStyle,
+                                    position: "absolute",
+                                    left: previewLayout.offsetX + 4,
+                                    right: previewLayout.offsetX + 4,
+                                    bottom: Math.max(2, bandH * 0.06),
+                                    fontSize: Math.max(5.5, bandH * 0.18),
+                                    letterSpacing: "0.14em",
+                                  }}
+                                  className="flex items-center justify-between uppercase leading-none"
+                                >
+                                  <span className="truncate">{spec.topText}</span>
+                                  {spec.emulsionCode && (
+                                    <span className="shrink-0 opacity-80">{spec.emulsionCode}</span>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             <div
@@ -1164,26 +1201,23 @@ export default function ExportModal({
                               }}
                               className="overflow-hidden"
                             >
-                              <div
-                                style={{
-                                  position: "absolute",
-                                  left: previewLayout.offsetX + 4,
-                                  right: previewLayout.offsetX + 4,
-                                  top: Math.max(2, bandH * 0.06),
-                                  color: "#B28638",
-                                  fontFamily: "FliminiMono, monospace",
-                                  fontSize: Math.max(5, bandH * 0.17),
-                                  letterSpacing: "0.12em",
-                                }}
-                                className="flex items-center justify-between uppercase leading-none"
-                              >
-                                <span className="truncate">
-                                  {String(frameNum).padStart(2, "0")}
-                                </span>
-                                <span className="shrink-0">
-                                  {String(frameNum).padStart(2, "0")}A
-                                </span>
-                              </div>
+                              {!spec.blankRebate && (labels.primary || labels.secondary) && (
+                                <div
+                                  style={{
+                                    ...txtStyle,
+                                    position: "absolute",
+                                    left: previewLayout.offsetX + 4,
+                                    right: previewLayout.offsetX + 4,
+                                    top: Math.max(2, bandH * 0.06),
+                                    fontSize: Math.max(5, bandH * 0.17),
+                                    letterSpacing: "0.12em",
+                                  }}
+                                  className="flex items-center justify-between uppercase leading-none"
+                                >
+                                  <span className="truncate">{labels.primary}</span>
+                                  <span className="shrink-0">{labels.secondary}</span>
+                                </div>
+                              )}
                               {holes.map((i) => (
                                 <span
                                   key={i}
@@ -1198,6 +1232,60 @@ export default function ExportModal({
                                   }}
                                 />
                               ))}
+                              {spec.stripePreset === "fuji_c200" && (
+                                <div className="pointer-events-none absolute inset-x-0 bottom-[1px] flex flex-col gap-[0.8px]">
+                                  <span className="h-[1.3px] w-full bg-[#34A853]" />
+                                  <span
+                                    style={{
+                                      backgroundImage:
+                                        "repeating-linear-gradient(90deg, #D9453A 0px, #D9453A 6px, transparent 6px, transparent 10px)",
+                                    }}
+                                    className="h-[1px] w-full"
+                                  />
+                                  <span
+                                    style={{
+                                      backgroundImage:
+                                        "repeating-linear-gradient(90deg, #D9453A 0px, #D9453A 6px, transparent 6px, transparent 10px)",
+                                    }}
+                                    className="h-[1px] w-full"
+                                  />
+                                </div>
+                              )}
+                              {spec.stripePreset === "fuji_superia_400" && (
+                                <div className="pointer-events-none absolute inset-x-0 bottom-[1px] flex flex-col gap-[1px]">
+                                  <span className="h-[1.5px] w-full bg-[#C93B30]" />
+                                  <span
+                                    style={{
+                                      backgroundImage:
+                                        "repeating-linear-gradient(90deg, #34A853 0px, #34A853 6px, transparent 6px, transparent 11px)",
+                                    }}
+                                    className="h-[1.2px] w-full"
+                                  />
+                                </div>
+                              )}
+                              {(spec.hasDxBarcode || spec.hasKeykodeBar) &&
+                                spec.stripePreset === "none" && (
+                                  <div
+                                    style={{
+                                      left: previewLayout.offsetX + 4,
+                                      right: previewLayout.offsetX + 4,
+                                      bottom: 1,
+                                      color: spec.textColorHex,
+                                      opacity: spec.textOpacity * 0.72,
+                                    }}
+                                    className="pointer-events-none absolute flex items-center justify-between"
+                                  >
+                                    {[0, 1].map((seg) => (
+                                      <span key={seg} className="flex items-center gap-[1.5px]">
+                                        <span className="inline-block h-[2px] w-[5px] bg-current" />
+                                        <span className="inline-block h-[2px] w-[1.5px] bg-current" />
+                                        <span className="inline-block h-[2px] w-[3px] bg-current" />
+                                        <span className="inline-block h-[2px] w-[1.5px] bg-current" />
+                                        <span className="inline-block h-[2px] w-[4px] bg-current" />
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                             </div>
                           </>
                         );
@@ -1205,6 +1293,15 @@ export default function ExportModal({
 
                       {watermark.enabled && watermark.style === "rebate_120" && (() => {
                         const isPortrait = previewLayout.photoH > previewLayout.photoW;
+                        const spec = rebate120Spec;
+                        if (spec.blankRebate) return null;
+                        const labels = formatFrameRebateLabels(spec, frameNum);
+                        const txtStyle = {
+                          color: spec.textColorHex,
+                          opacity: spec.textOpacity,
+                          fontWeight: spec.fontWeight === "bold" ? 700 : 600,
+                          fontFamily: "FliminiMono, monospace",
+                        } as const;
                         if (isPortrait) {
                           const bandW = previewLayout.offsetX;
                           const rightLeft = previewLayout.offsetX + previewLayout.photoW;
@@ -1212,42 +1309,37 @@ export default function ExportModal({
                             <>
                               <div
                                 style={{
+                                  ...txtStyle,
                                   position: "absolute",
                                   left: 0,
                                   top: previewLayout.offsetY + 4,
                                   bottom: previewLayout.offsetY + 4,
                                   width: bandW,
-                                  color: "#B08436",
-                                  fontFamily: "FliminiMono, monospace",
                                   fontSize: Math.max(5, bandW * 0.34),
                                   letterSpacing: "0.16em",
                                   writingMode: "vertical-rl",
                                 }}
-                                className="flex items-center justify-center uppercase leading-none"
+                                className="flex items-center justify-between uppercase leading-none"
                               >
-                                —  {String(frameNum).padStart(2, "0")}  —
+                                <span>{labels.primary}</span>
+                                <span className="opacity-80">{labels.secondary}</span>
                               </div>
                               <div
                                 style={{
+                                  ...txtStyle,
                                   position: "absolute",
                                   left: rightLeft,
                                   top: previewLayout.offsetY + 4,
                                   bottom: previewLayout.offsetY + 4,
                                   width: bandW,
-                                  color: "#E5A93B",
-                                  fontFamily: "FliminiMono, monospace",
                                   fontSize: Math.max(5.2, bandW * 0.34),
                                   letterSpacing: "0.15em",
                                   writingMode: "vertical-rl",
                                 }}
                                 className="flex items-center justify-between uppercase leading-none"
                               >
-                                <span className="truncate">
-                                  {String(frameNum).padStart(2, "0")}  {filmText || "120 FILM"}
-                                </span>
-                                <span className="shrink-0 opacity-75">
-                                  120 · ▶ {String(frameNum).padStart(2, "0")}
-                                </span>
+                                <span className="truncate">{spec.topText}</span>
+                                <span className="shrink-0 opacity-80">{labels.secondary}</span>
                               </div>
                             </>
                           );
@@ -1258,40 +1350,35 @@ export default function ExportModal({
                           <>
                             <div
                               style={{
+                                ...txtStyle,
                                 position: "absolute",
                                 left: previewLayout.offsetX + 4,
                                 right: previewLayout.offsetX + 4,
                                 top: 0,
                                 height: bandH,
-                                color: "#E5A93B",
-                                fontFamily: "FliminiMono, monospace",
                                 fontSize: Math.max(5.5, bandH * 0.34),
                                 letterSpacing: "0.15em",
                               }}
                               className="flex items-center justify-between uppercase leading-none"
                             >
-                              <span className="truncate">
-                                {String(frameNum).padStart(2, "0")}  {filmText || "120 FILM"}
-                              </span>
-                              <span className="shrink-0 opacity-75">
-                                120 · ▶ {String(frameNum).padStart(2, "0")}
-                              </span>
+                              <span className="truncate">{spec.topText}</span>
+                              <span className="shrink-0 opacity-80">{labels.secondary}</span>
                             </div>
                             <div
                               style={{
+                                ...txtStyle,
                                 position: "absolute",
                                 left: previewLayout.offsetX + 4,
                                 right: previewLayout.offsetX + 4,
                                 top: footerTop,
                                 height: footerH,
-                                color: "#B08436",
-                                fontFamily: "FliminiMono, monospace",
                                 fontSize: Math.max(5, bandH * 0.34),
                                 letterSpacing: "0.18em",
                               }}
-                              className="flex items-center justify-center uppercase leading-none"
+                              className="flex items-center justify-between uppercase leading-none"
                             >
-                              —  {String(frameNum).padStart(2, "0")}  —
+                              <span>{labels.primary}</span>
+                              <span className="opacity-80">{labels.secondary}</span>
                             </div>
                           </>
                         );

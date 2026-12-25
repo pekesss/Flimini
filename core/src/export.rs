@@ -1,6 +1,8 @@
 use crate::watermark::{
-    apply_frame_and_watermark, draw_mono_text, draw_sans_bold_text, draw_styled_text,
-    fill_rounded_rect_aa, measure_mono_text, measure_styled_text, parse_hex_rgb, WatermarkConfig,
+    apply_frame_and_watermark, blend_rgb, draw_dashed_hline, draw_dx_barcode_strip,
+    draw_mono_text, draw_sans_bold_text, draw_styled_text, fill_rect, fill_rounded_rect_aa,
+    format_rebate_frame_labels, measure_mono_text, measure_styled_text, parse_hex_rgb,
+    FilmRebatePayload, WatermarkConfig,
 };
 use chrono::Local;
 use fast_image_resize::images::Image;
@@ -1153,6 +1155,8 @@ pub struct ContactSheetOptions {
     pub show_leader_and_canister: bool,
     #[serde(default = "default_canister_accent")]
     pub film_badge_hex: String,
+    #[serde(default)]
+    pub rebate_spec: Option<FilmRebatePayload>,
 }
 
 fn default_true_cs() -> bool {
@@ -1376,7 +1380,6 @@ pub fn render_contact_sheet(
         bg
     };
     let amber = Rgb([229, 169, 59]);
-    let amber_dim = Rgb([176, 134, 56]);
     let accent_rgb = parse_hex_rgb(&opts.film_badge_hex);
 
     let mut canvas = RgbImage::from_pixel(canvas_w, canvas_h, bg);
@@ -1436,7 +1439,33 @@ pub fn render_contact_sheet(
     let perf_edge_px = FILM_PERF_EDGE_MM * px_per_mm;
     let inner_track_h = (band_h as f32 - perf_edge_px - hole_h).max(8.0);
     let code_sz = (inner_track_h * 0.72).clamp(9.0, 24.0);
-    let film_upper = meta.film_stock.trim().to_uppercase();
+    let film_base_custom = opts
+        .rebate_spec
+        .as_ref()
+        .map(|s| parse_hex_rgb(&s.rebate_bg_hex))
+        .unwrap_or(film_base);
+    let text_raw = opts
+        .rebate_spec
+        .as_ref()
+        .map(|s| parse_hex_rgb(&s.text_color_hex))
+        .unwrap_or(amber);
+    let text_opacity = opts
+        .rebate_spec
+        .as_ref()
+        .map(|s| s.text_opacity)
+        .unwrap_or(0.95);
+    let rebate_text_rgb = blend_rgb(text_raw, film_base_custom, text_opacity);
+    let rebate_text_dim = blend_rgb(text_raw, film_base_custom, text_opacity * 0.8);
+    let is_blank_rebate = opts
+        .rebate_spec
+        .as_ref()
+        .map(|s| s.blank_rebate)
+        .unwrap_or(false);
+    let top_brand_text = opts
+        .rebate_spec
+        .as_ref()
+        .map(|s| s.top_text.clone())
+        .unwrap_or_else(|| meta.film_stock.trim().to_uppercase());
 
     let mut cursor = 0usize;
     let last_row_idx = buckets.len().saturating_sub(1);
@@ -1451,7 +1480,32 @@ pub fn render_contact_sheet(
 
         for py in strip_y..(strip_y + strip_h).min(canvas_h) {
             for px in strip_x..(strip_x + actual_strip_w).min(canvas_w) {
-                canvas.put_pixel(px, py, film_base);
+                canvas.put_pixel(px, py, film_base_custom);
+            }
+        }
+
+        if let Some(spec) = opts.rebate_spec.as_ref() {
+            let line_h = (px_per_mm * 0.22).round().max(1.0) as i32;
+            let dash_w = (px_per_mm * 1.4).round().max(4.0) as i32;
+            let gap_w = (px_per_mm * 1.0).round().max(3.0) as i32;
+            let sx0 = strip_x as i32;
+            let sx1 = (strip_x + actual_strip_w) as i32;
+            if spec.stripe_preset == "fuji_superia_400" {
+                let red = Rgb([201, 59, 48]);
+                let green = Rgb([52, 168, 83]);
+                let ty = strip_y as i32 + (perf_edge_px * 0.18).round() as i32;
+                fill_rect(&mut canvas, sx0, ty, actual_strip_w as i32, line_h, red);
+                draw_dashed_hline(&mut canvas, sx0, sx1, ty + line_h + 1, line_h, dash_w, gap_w, green);
+                let by = (strip_y + strip_h) as i32 - (perf_edge_px * 0.65).round().max(3.0) as i32;
+                fill_rect(&mut canvas, sx0, by, actual_strip_w as i32, line_h, red);
+                draw_dashed_hline(&mut canvas, sx0, sx1, by + line_h + 1, line_h, dash_w, gap_w, green);
+            } else if spec.stripe_preset == "fuji_c200" {
+                let green = Rgb([52, 168, 83]);
+                let red = Rgb([217, 69, 58]);
+                let by = (strip_y + strip_h) as i32 - (perf_edge_px * 0.85).round().max(4.0) as i32;
+                fill_rect(&mut canvas, sx0, by, actual_strip_w as i32, line_h, green);
+                draw_dashed_hline(&mut canvas, sx0, sx1, by + line_h + 1, line_h, dash_w, gap_w, red);
+                draw_dashed_hline(&mut canvas, sx0, sx1, by + (line_h + 1) * 2, line_h, dash_w, gap_w, red);
             }
         }
 
@@ -1495,29 +1549,65 @@ pub fn render_contact_sheet(
             let fx = frames_start_x + (c_idx as u32) * (base_frame_w + septum_x);
             let frame_no = jobs[cursor].frame_index;
 
-            if opts.show_frame_numbers {
-                if c_idx % 3 == 0 && !film_upper.is_empty() {
+            if opts.show_frame_numbers && !is_blank_rebate {
+                if c_idx % 2 == 0 && !top_brand_text.is_empty() {
                     draw_mono_text(
                         &mut canvas,
-                        &film_upper,
+                        &top_brand_text,
                         fx as f32 + 4.0,
                         top_text_y,
                         code_sz * 0.90,
                         code_sz * 0.14,
-                        amber_dim,
+                        rebate_text_dim,
                     );
                 }
-                let bot_lbl = format!("{}A", frame_no);
-                let bw = measure_mono_text(&bot_lbl, code_sz, code_sz * 0.1);
-                draw_mono_text(
-                    &mut canvas,
-                    &bot_lbl,
-                    fx as f32 + (base_frame_w as f32 - bw) * 0.5,
-                    bot_text_y,
-                    code_sz,
-                    code_sz * 0.1,
-                    amber,
-                );
+                if let Some(spec) = opts.rebate_spec.as_ref() {
+                    let (primary, secondary) = format_rebate_frame_labels(spec, frame_no);
+                    if !primary.is_empty() {
+                        draw_mono_text(
+                            &mut canvas,
+                            &primary,
+                            fx as f32 + 4.0,
+                            bot_text_y,
+                            code_sz,
+                            code_sz * 0.1,
+                            rebate_text_rgb,
+                        );
+                    }
+                    if !secondary.is_empty() {
+                        let sw = measure_mono_text(&secondary, code_sz, code_sz * 0.1);
+                        draw_mono_text(
+                            &mut canvas,
+                            &secondary,
+                            (fx + base_frame_w) as f32 - sw - 4.0,
+                            bot_text_y,
+                            code_sz,
+                            code_sz * 0.1,
+                            rebate_text_rgb,
+                        );
+                    }
+                } else {
+                    let bot_lbl = format!("{}A", frame_no);
+                    let bw = measure_mono_text(&bot_lbl, code_sz, code_sz * 0.1);
+                    draw_mono_text(
+                        &mut canvas,
+                        &bot_lbl,
+                        fx as f32 + (base_frame_w as f32 - bw) * 0.5,
+                        bot_text_y,
+                        code_sz,
+                        code_sz * 0.1,
+                        rebate_text_rgb,
+                    );
+                }
+            }
+
+            if let Some(spec) = opts.rebate_spec.as_ref() {
+                if (spec.has_dx_barcode || spec.has_keykode_bar) && spec.stripe_preset == "none" {
+                    let bar_h = (perf_edge_px * 0.42).round().max(1.0) as i32;
+                    let bar_y = (bot_hole_y + hole_h + (perf_edge_px - bar_h as f32) * 0.5).round() as i32;
+                    let dx_col = blend_rgb(text_raw, film_base_custom, text_opacity * 0.72);
+                    draw_dx_barcode_strip(&mut canvas, fx as i32, base_frame_w as i32, bar_y, bar_h, dx_col);
+                }
             }
 
             for py in frame_y..(frame_y + frame_h).min(canvas_h) {

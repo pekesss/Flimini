@@ -10,6 +10,10 @@ import {
   Minimize2,
   X,
 } from "lucide-react";
+import {
+  formatFrameRebateLabels,
+  resolveFilmRebateSpec,
+} from "../data/filmRebates";
 import { getBrandAccent, PhotoItem, RollSummary } from "../types";
 import { loadAppSettings } from "../settings";
 
@@ -77,6 +81,10 @@ export default function ContactSheetExportModal({
   const [keepFilmOrientation, setKeepFilmOrientation] = useState(true);
   const [showLeaderAndCanister, setShowLeaderAndCanister] = useState(true);
   const filmAccent = useMemo(() => getBrandAccent(roll.filmStock), [roll.filmStock]);
+  const rebateSpec = useMemo(
+    () => resolveFilmRebateSpec(roll.filmStock, "135"),
+    [roll.filmStock]
+  );
   const [canvasWidth, setCanvasWidth] = useState<number>(3840);
   const [format, setFormat] = useState<"jpg" | "png">("jpg");
   const [maximized, setMaximized] = useState(false);
@@ -135,6 +143,7 @@ export default function ContactSheetExportModal({
           keepFilmOrientation,
           showLeaderAndCanister,
           filmBadgeHex: filmAccent.color,
+          rebateSpec,
         },
       });
       setSavedPath(out);
@@ -265,10 +274,23 @@ export default function ContactSheetExportModal({
                           style={{
                             width: `${widthPct}%`,
                             aspectRatio: `${stripMm} / ${FILM_STRIP_H_MM}`,
-                            backgroundColor: "#111114",
+                            backgroundColor: rebateSpec.rebateBgHex,
                           }}
                           className="relative shrink-0 overflow-hidden rounded-[1px] shadow-sm"
                         >
+                          {rebateSpec.stripePreset === "fuji_superia_400" && (
+                            <div className="pointer-events-none absolute inset-x-0 top-[0.8%] flex flex-col gap-[0.5px]">
+                              <span className="h-[1px] w-full bg-[#C93B30]" />
+                              <span
+                                style={{
+                                  backgroundImage:
+                                    "repeating-linear-gradient(90deg, #34A853 0px, #34A853 4px, transparent 4px, transparent 7px)",
+                                }}
+                                className="h-[0.8px] w-full"
+                              />
+                            </div>
+                          )}
+
                           {holeXsMm.map((cxMm, i) => {
                             const x0Mm = cxMm - FILM_PERF_W_MM * 0.5;
                             if (x0Mm + FILM_PERF_W_MM <= 0 || x0Mm >= stripMm) return null;
@@ -306,23 +328,29 @@ export default function ContactSheetExportModal({
                               FILM_PAD_X_MM + idx * (FILM_FRAME_W_MM + FILM_SEPTUM_MM);
                             const leftPct = (fxMm / stripMm) * 100;
                             const src = p.thumbPath ? convertFileSrc(p.thumbPath) : null;
+                            const labels = formatFrameRebateLabels(rebateSpec, p.frameIndex);
                             return (
                               <div key={p.id}>
-                                {showFrameNumbers && idx % 3 === 0 && roll.filmStock && (
-                                  <span
-                                    style={{
-                                      position: "absolute",
-                                      top: `${topTextPct}%`,
-                                      left: `${leftPct}%`,
-                                      width: `${frameWidthPct * 1.4}%`,
-                                      color: "#B08638",
-                                      fontFamily: "FliminiMono, monospace",
-                                    }}
-                                    className="truncate text-[4.5px] tracking-[0.1em] uppercase leading-none"
-                                  >
-                                    {roll.filmStock}
-                                  </span>
-                                )}
+                                {showFrameNumbers &&
+                                  !rebateSpec.blankRebate &&
+                                  idx % 2 === 0 &&
+                                  rebateSpec.topText && (
+                                    <span
+                                      style={{
+                                        position: "absolute",
+                                        top: `${topTextPct}%`,
+                                        left: `${leftPct}%`,
+                                        width: `${frameWidthPct * 1.4}%`,
+                                        color: rebateSpec.textColorHex,
+                                        opacity: rebateSpec.textOpacity * 0.85,
+                                        fontWeight: rebateSpec.fontWeight === "bold" ? 700 : 500,
+                                        fontFamily: "FliminiMono, monospace",
+                                      }}
+                                      className="truncate text-[4.5px] tracking-[0.1em] uppercase leading-none"
+                                    >
+                                      {rebateSpec.topText}
+                                    </span>
+                                  )}
 
                                 <div
                                   style={{
@@ -352,24 +380,86 @@ export default function ContactSheetExportModal({
                                   )}
                                 </div>
 
-                                    {showFrameNumbers && (
-                                      <span
-                                        style={{
-                                          position: "absolute",
-                                          top: `${botTextPct}%`,
-                                          left: `${leftPct}%`,
-                                          width: `${frameWidthPct}%`,
-                                          color: "#E5A93B",
-                                          fontFamily: "FliminiMono, monospace",
-                                        }}
-                                        className="text-center text-[4.8px] leading-none"
-                                      >
-                                        {p.frameIndex}A
-                                      </span>
-                                    )}
-                                  </div>
-                                );
-                              })}
+                                {showFrameNumbers &&
+                                  !rebateSpec.blankRebate &&
+                                  (labels.primary || labels.secondary) && (
+                                    <div
+                                      style={{
+                                        position: "absolute",
+                                        top: `${botTextPct}%`,
+                                        left: `${leftPct}%`,
+                                        width: `${frameWidthPct}%`,
+                                        color: rebateSpec.textColorHex,
+                                        opacity: rebateSpec.textOpacity,
+                                        fontWeight: rebateSpec.fontWeight === "bold" ? 700 : 500,
+                                        fontFamily: "FliminiMono, monospace",
+                                      }}
+                                      className="flex items-center justify-between text-[4.6px] leading-none"
+                                    >
+                                      <span>{labels.primary}</span>
+                                      <span>{labels.secondary}</span>
+                                    </div>
+                                  )}
+
+                                {(rebateSpec.hasDxBarcode || rebateSpec.hasKeykodeBar) &&
+                                  rebateSpec.stripePreset === "none" && (
+                                    <div
+                                      style={{
+                                        position: "absolute",
+                                        bottom: "0.5%",
+                                        left: `${leftPct}%`,
+                                        width: `${frameWidthPct}%`,
+                                        color: rebateSpec.textColorHex,
+                                        opacity: rebateSpec.textOpacity * 0.68,
+                                      }}
+                                      className="pointer-events-none flex items-center justify-between"
+                                    >
+                                      {[0, 1].map((seg) => (
+                                        <span key={seg} className="flex items-center gap-[1px]">
+                                          <span className="inline-block h-[1.2px] w-[3px] bg-current" />
+                                          <span className="inline-block h-[1.2px] w-[1px] bg-current" />
+                                          <span className="inline-block h-[1.2px] w-[2px] bg-current" />
+                                          <span className="inline-block h-[1.2px] w-[1px] bg-current" />
+                                          <span className="inline-block h-[1.2px] w-[2.5px] bg-current" />
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                              </div>
+                            );
+                          })}
+
+                          {rebateSpec.stripePreset === "fuji_c200" && (
+                            <div className="pointer-events-none absolute inset-x-0 bottom-[0.5%] flex flex-col gap-[0.5px]">
+                              <span className="h-[1px] w-full bg-[#34A853]" />
+                              <span
+                                style={{
+                                  backgroundImage:
+                                    "repeating-linear-gradient(90deg, #D9453A 0px, #D9453A 4px, transparent 4px, transparent 7px)",
+                                }}
+                                className="h-[0.7px] w-full"
+                              />
+                              <span
+                                style={{
+                                  backgroundImage:
+                                    "repeating-linear-gradient(90deg, #D9453A 0px, #D9453A 4px, transparent 4px, transparent 7px)",
+                                }}
+                                className="h-[0.7px] w-full"
+                              />
+                            </div>
+                          )}
+                          {rebateSpec.stripePreset === "fuji_superia_400" && (
+                            <div className="pointer-events-none absolute inset-x-0 bottom-[0.5%] flex flex-col gap-[0.5px]">
+                              <span className="h-[1px] w-full bg-[#C93B30]" />
+                              <span
+                                style={{
+                                  backgroundImage:
+                                    "repeating-linear-gradient(90deg, #34A853 0px, #34A853 4px, transparent 4px, transparent 7px)",
+                                }}
+                                className="h-[0.8px] w-full"
+                              />
+                            </div>
+                          )}
                         </div>
 
                         {specCardMm > 0 && (

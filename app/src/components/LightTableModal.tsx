@@ -17,6 +17,13 @@ import {
 } from "lucide-react";
 import ColorGradeFilter from "./ColorGradeFilter";
 import { LightTableAudio } from "../lightTableAudio";
+import {
+  FILM_REBATE_PREVIEW_PRESETS,
+  FilmFormat,
+  FilmRebateSpec,
+  formatFrameRebateLabels,
+  resolveFilmRebateSpec,
+} from "../data/filmRebates";
 import { hasColorEdits, parsePhotoEdit, PhotoItem, RollSummary } from "../types";
 
 export interface LightTableModalProps {
@@ -27,7 +34,6 @@ export interface LightTableModalProps {
   onOpenSingle?: (photo: PhotoItem) => void;
 }
 
-type FilmFormat = "135" | "120";
 type StageMode = "cut" | "table";
 type BrightnessLevel = 1 | 2 | 3;
 
@@ -106,12 +112,13 @@ interface ActiveTableLoupe {
   rect: { left: number; top: number; width: number; height: number };
   initClientX: number;
   initClientY: number;
+  isPortraitScan: boolean;
 }
 
 function FilmFrameStrip({
   photo,
   format,
-  filmLabel,
+  rebateSpec,
   compact = false,
   illuminated = true,
   brightnessFilter,
@@ -124,7 +131,7 @@ function FilmFrameStrip({
 }: {
   photo: PhotoItem;
   format: FilmFormat;
-  filmLabel: string;
+  rebateSpec: FilmRebateSpec;
   compact?: boolean;
   illuminated?: boolean;
   brightnessFilter?: string;
@@ -145,10 +152,13 @@ function FilmFrameStrip({
     !photo.previewPath && Boolean(src && src.includes("rendered_thumb"));
   const graded = hasColorEdits(edit) && !usingRenderedThumbFallback;
   const filterId = `lt-grade-${compact ? "c" : "m"}-${photo.id}`;
-  const frameNum = String(photo.frameIndex);
-  const halfFrameTag = `${photo.frameIndex}A`;
+  const frameLabels = formatFrameRebateLabels(rebateSpec, photo.frameIndex);
   const isPicked = photo.pickStatus === "picked";
   const [isPortraitScan, setIsPortraitScan] = useState(false);
+
+  const rebateTextColor = rebateSpec.textColorHex;
+  const rebateTextOpacity = illuminated ? rebateSpec.textOpacity : rebateSpec.textOpacity * 0.28;
+  const rebateFontWeight = rebateSpec.fontWeight === "bold" ? 700 : 600;
 
   const combinedImgFilter = [
     graded ? `url(#${filterId})` : "",
@@ -226,7 +236,7 @@ function FilmFrameStrip({
         }}
         style={{
           aspectRatio: `${FILM_120_CELL_W_MM} / ${FILM_120_STRIP_H_MM}`,
-          backgroundColor: "#111114",
+          backgroundColor: rebateSpec.rebateBgHex,
         }}
         className={`group/frame relative w-full overflow-hidden rounded-[2px] border transition-all duration-500 ${
           illuminated
@@ -234,20 +244,25 @@ function FilmFrameStrip({
             : "border-white/[0.08] shadow-xl"
         } ${className}`}
       >
-        <div
-          style={{
-            top: "1.1%",
-            left: `${frameLeftPct}%`,
-            right: `${frameLeftPct}%`,
-            fontFamily: "FliminiMono, monospace",
-          }}
-          className={`pointer-events-none absolute flex items-center justify-between tracking-[0.14em] uppercase leading-none transition-opacity duration-500 ${
-            illuminated ? "text-[#D99B38] opacity-95" : "text-[#D99B38] opacity-28"
-          } ${compact ? "text-[6.5px]" : "text-[9px]"}`}
-        >
-          <span className="truncate">{filmLabel}</span>
-          <span className="shrink-0">▸ {frameNum}</span>
-        </div>
+        {!rebateSpec.blankRebate && rebateSpec.topText && (
+          <div
+            style={{
+              top: "1.1%",
+              left: `${frameLeftPct}%`,
+              right: `${frameLeftPct}%`,
+              color: rebateTextColor,
+              opacity: rebateTextOpacity,
+              fontWeight: rebateFontWeight,
+              fontFamily: "FliminiMono, monospace",
+            }}
+            className={`pointer-events-none absolute flex items-center justify-between tracking-[0.14em] uppercase leading-none transition-opacity duration-500 ${
+              compact ? "text-[6.5px]" : "text-[9px]"
+            }`}
+          >
+            <span className="truncate">{rebateSpec.topText}</span>
+            {frameLabels.secondary && <span className="shrink-0 opacity-85">{frameLabels.secondary}</span>}
+          </div>
+        )}
 
         <div
           onPointerDown={(e) => {
@@ -283,20 +298,25 @@ function FilmFrameStrip({
           {renderPersistentPickBadge()}
         </div>
 
-        <div
-          style={{
-            bottom: "1.1%",
-            left: `${frameLeftPct}%`,
-            right: `${frameLeftPct}%`,
-            fontFamily: "FliminiMono, monospace",
-          }}
-          className={`pointer-events-none absolute flex items-center justify-between tracking-[0.14em] uppercase leading-none transition-opacity duration-500 ${
-            illuminated ? "text-[#D99B38] opacity-90" : "text-[#D99B38] opacity-24"
-          } ${compact ? "text-[6px]" : "text-[8.5px]"}`}
-        >
-          <span>SAFETY FILM</span>
-          <span>{frameNum}</span>
-        </div>
+        {!rebateSpec.blankRebate && frameLabels.primary && (
+          <div
+            style={{
+              bottom: "1.1%",
+              left: `${frameLeftPct}%`,
+              right: `${frameLeftPct}%`,
+              color: rebateTextColor,
+              opacity: rebateTextOpacity,
+              fontWeight: rebateFontWeight,
+              fontFamily: "FliminiMono, monospace",
+            }}
+            className={`pointer-events-none absolute flex items-center justify-between tracking-[0.14em] uppercase leading-none transition-opacity duration-500 ${
+              compact ? "text-[6px]" : "text-[8.5px]"
+            }`}
+          >
+            <span>{frameLabels.primary}</span>
+            <span>{frameLabels.secondary}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -328,7 +348,7 @@ function FilmFrameStrip({
       }}
       style={{
         aspectRatio: `${FILM_135_CELL_W_MM} / ${FILM_135_STRIP_H_MM}`,
-        backgroundColor: "#111114",
+        backgroundColor: rebateSpec.rebateBgHex,
       }}
       className={`group/frame relative w-full overflow-hidden rounded-[1.5px] border transition-all duration-500 ${
         illuminated
@@ -336,6 +356,23 @@ function FilmFrameStrip({
           : "border-white/[0.08] shadow-xl"
       } ${className}`}
     >
+      {/* 日本原厂富士 Superia X-Tra 400 上边缘红实线 + 绿短虚线 */}
+      {rebateSpec.stripePreset === "fuji_superia_400" && (
+        <div
+          style={{ top: "1.1%", opacity: illuminated ? 0.92 : 0.25 }}
+          className="pointer-events-none absolute inset-x-0 flex flex-col gap-[1px] transition-opacity duration-500"
+        >
+          <span className="h-[1.5px] w-full bg-[#C93B30]" />
+          <span
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(90deg, #34A853 0px, #34A853 6px, transparent 6px, transparent 11px)",
+            }}
+            className="h-[1.2px] w-full"
+          />
+        </div>
+      )}
+
       {holeCentersMm.map((cxMm, i) => {
         const leftPct = ((cxMm - FILM_135_PERF_W_MM * 0.5) / FILM_135_CELL_W_MM) * 100;
         return (
@@ -368,20 +405,27 @@ function FilmFrameStrip({
         );
       })}
 
-      <div
-        style={{
-          top: `${topTextPct - 0.6}%`,
-          left: `${frameLeftPct}%`,
-          width: `${frameWidthPct}%`,
-          fontFamily: "FliminiMono, monospace",
-        }}
-        className={`pointer-events-none absolute flex items-center justify-between font-semibold tracking-[0.12em] uppercase leading-none transition-opacity duration-500 ${
-          illuminated ? "text-[#F0AF48] opacity-95" : "text-[#D99B38] opacity-28"
-        } ${compact ? "text-[6.5px]" : "text-[9px]"}`}
-      >
-        <span className="truncate">{filmLabel}</span>
-        <span className="shrink-0 opacity-80">SAFETY FILM</span>
-      </div>
+      {!rebateSpec.blankRebate && rebateSpec.topText && (
+        <div
+          style={{
+            top: `${topTextPct - 0.6}%`,
+            left: `${frameLeftPct}%`,
+            width: `${frameWidthPct}%`,
+            color: rebateTextColor,
+            opacity: rebateTextOpacity,
+            fontWeight: rebateFontWeight,
+            fontFamily: "FliminiMono, monospace",
+          }}
+          className={`pointer-events-none absolute flex items-center justify-between tracking-[0.12em] uppercase leading-none transition-opacity duration-500 ${
+            compact ? "text-[6.5px]" : "text-[9px]"
+          }`}
+        >
+          <span className="truncate">{rebateSpec.topText}</span>
+          {rebateSpec.emulsionCode && (
+            <span className="shrink-0 opacity-85">{rebateSpec.emulsionCode}</span>
+          )}
+        </div>
+      )}
 
       <div
         onPointerDown={(e) => {
@@ -439,29 +483,93 @@ function FilmFrameStrip({
         {renderPersistentPickBadge()}
       </div>
 
-      <div
-        style={{
-          top: `${botTextPct - 0.3}%`,
-          left: `${frameLeftPct}%`,
-          width: `${frameWidthPct}%`,
-          fontFamily: "FliminiMono, monospace",
-        }}
-        className={`pointer-events-none absolute flex items-center justify-between font-semibold tracking-[0.1em] uppercase leading-none transition-opacity duration-500 ${
-          illuminated ? "text-[#F0AF48] opacity-100" : "text-[#D99B38] opacity-28"
-        } ${compact ? "text-[6.5px]" : "text-[9px]"}`}
-      >
-        <span>▴ {frameNum}</span>
-        <span>{halfFrameTag}</span>
-        {/* 真实 135 胶卷底边 DX 光学条码微纹 */}
-        <span className="flex items-center gap-[1.5px] opacity-80" aria-hidden="true">
-          <span className={`inline-block bg-current ${compact ? "h-[3.5px] w-[1.5px]" : "h-[5px] w-[2px]"}`} />
-          <span className={`inline-block bg-current ${compact ? "h-[3.5px] w-[3px]" : "h-[5px] w-[4px]"}`} />
-          <span className={`inline-block bg-current ${compact ? "h-[3.5px] w-[1px]" : "h-[5px] w-[1.5px]"}`} />
-          <span className={`inline-block bg-current ${compact ? "h-[3.5px] w-[2.5px]" : "h-[5px] w-[3.5px]"}`} />
-          <span className={`inline-block bg-current ${compact ? "h-[3.5px] w-[1px]" : "h-[5px] w-[1.5px]"}`} />
-          <span className={`inline-block bg-current ${compact ? "h-[3.5px] w-[3.5px]" : "h-[5px] w-[5px]"}`} />
-        </span>
-      </div>
+      {!rebateSpec.blankRebate && (frameLabels.primary || frameLabels.secondary) && (
+        <div
+          style={{
+            top: `${botTextPct - 0.3}%`,
+            left: `${frameLeftPct}%`,
+            width: `${frameWidthPct}%`,
+            color: rebateTextColor,
+            opacity: rebateTextOpacity,
+            fontWeight: rebateFontWeight,
+            fontFamily: "FliminiMono, monospace",
+          }}
+          className={`pointer-events-none absolute flex items-center justify-between tracking-[0.1em] uppercase leading-none transition-opacity duration-500 ${
+            compact ? "text-[6.5px]" : "text-[9px]"
+          }`}
+        >
+          <span>{frameLabels.primary}</span>
+          <span>{frameLabels.secondary}</span>
+        </div>
+      )}
+
+      {/* 日本原厂富士 C200（1 绿实线 + 2 红虚线）与 Superia 400（1 红实线 + 1 绿短虚线）下边缘标志边线 */}
+      {rebateSpec.stripePreset === "fuji_c200" && (
+        <div
+          style={{ bottom: "0.7%", opacity: illuminated ? 0.92 : 0.25 }}
+          className="pointer-events-none absolute inset-x-0 flex flex-col gap-[0.8px] transition-opacity duration-500"
+        >
+          <span className="h-[1.3px] w-full bg-[#34A853]" />
+          <span
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(90deg, #D9453A 0px, #D9453A 7px, transparent 7px, transparent 11px)",
+            }}
+            className="h-[1px] w-full"
+          />
+          <span
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(90deg, #D9453A 0px, #D9453A 7px, transparent 7px, transparent 11px)",
+            }}
+            className="h-[1px] w-full"
+          />
+        </div>
+      )}
+
+      {rebateSpec.stripePreset === "fuji_superia_400" && (
+        <div
+          style={{ bottom: "0.7%", opacity: illuminated ? 0.92 : 0.25 }}
+          className="pointer-events-none absolute inset-x-0 flex flex-col gap-[1px] transition-opacity duration-500"
+        >
+          <span className="h-[1.5px] w-full bg-[#C93B30]" />
+          <span
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(90deg, #34A853 0px, #34A853 6px, transparent 6px, transparent 11px)",
+            }}
+            className="h-[1.2px] w-full"
+          />
+        </div>
+      )}
+
+      {/* 真实 ISO 1007 DX / Keykode 光学条码：严格位于下排齿孔外侧的最底边缘 */}
+      {(rebateSpec.hasDxBarcode || rebateSpec.hasKeykodeBar) &&
+        rebateSpec.stripePreset === "none" && (
+          <div
+            style={{
+              bottom: "0.6%",
+              left: `${frameLeftPct}%`,
+              width: `${frameWidthPct}%`,
+              color: rebateTextColor,
+              opacity: illuminated ? rebateSpec.textOpacity * 0.72 : 0.16,
+            }}
+            className="pointer-events-none absolute flex items-center justify-between transition-opacity duration-500"
+            aria-hidden="true"
+          >
+            {[0, 1].map((seg) => (
+              <span key={seg} className="flex items-center gap-[1.5px]">
+                <span className={`inline-block bg-current ${compact ? "h-[2px] w-[5px]" : "h-[2.6px] w-[7px]"}`} />
+                <span className={`inline-block bg-current ${compact ? "h-[2px] w-[1.5px]" : "h-[2.6px] w-[2px]"}`} />
+                <span className={`inline-block bg-current ${compact ? "h-[2px] w-[3px]" : "h-[2.6px] w-[4px]"}`} />
+                <span className={`inline-block bg-current ${compact ? "h-[2px] w-[1.5px]" : "h-[2.6px] w-[2px]"}`} />
+                <span className={`inline-block bg-current ${compact ? "h-[2px] w-[4px]" : "h-[2.6px] w-[5.5px]"}`} />
+                <span className={`inline-block bg-current ${compact ? "h-[2px] w-[2px]" : "h-[2.6px] w-[2.5px]"}`} />
+                <span className={`inline-block bg-current ${compact ? "h-[2px] w-[3.5px]" : "h-[2.6px] w-[4.5px]"}`} />
+              </span>
+            ))}
+          </div>
+        )}
     </div>
   );
 }
@@ -474,6 +582,7 @@ export default function LightTableModal({
   onOpenSingle,
 }: LightTableModalProps) {
   const [format, setFormat] = useState<FilmFormat>(() => detectDefaultFormat(roll));
+  const [previewFilmStock, setPreviewFilmStock] = useState<string>("");
   const [stageMode, setStageMode] = useState<StageMode>("cut");
   const [muted, setMuted] = useState(false);
 
@@ -491,7 +600,7 @@ export default function LightTableModal({
 
   const cuttingLockRef = useRef(false);
   const cutTimersRef = useRef<number[]>([]);
-  const hoveredPhotoRef = useRef<PhotoItem | null>(null);
+  const hoveredPhotoIdRef = useRef<string | null>(null);
   const audioRef = useRef<LightTableAudio | null>(null);
 
   const loupeRootRef = useRef<HTMLDivElement | null>(null);
@@ -517,9 +626,9 @@ export default function LightTableModal({
     };
   }, []);
 
-  const filmLabel = useMemo(
-    () => (roll.filmStock ? roll.filmStock.trim().toUpperCase().slice(0, 22) : ""),
-    [roll.filmStock]
+  const rebateSpec = useMemo(
+    () => resolveFilmRebateSpec(previewFilmStock || roll.filmStock, format),
+    [previewFilmStock, roll.filmStock, format]
   );
 
   const cutPhotos = useMemo(() => photos.slice(0, cutIndex), [photos, cutIndex]);
@@ -534,6 +643,21 @@ export default function LightTableModal({
     for (const id of cutTimersRef.current) window.clearTimeout(id);
     cutTimersRef.current = [];
   }, []);
+
+  const stopAutoCutSafely = useCallback(() => {
+    clearTimers();
+    cuttingLockRef.current = false;
+    setAutoCutting(false);
+    setBladeDown(false);
+    setCutPhase((prev) => {
+      if (prev === "stowing") {
+        setCutIndex((idx) => Math.min(photos.length, idx + 1));
+        setStageRotation(0);
+        return "idle";
+      }
+      return prev;
+    });
+  }, [clearTimers, photos.length]);
 
   useEffect(() => {
     return () => clearTimers();
@@ -633,7 +757,7 @@ export default function LightTableModal({
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        setAutoCutting(false);
+        stopAutoCutSafely();
         onClose();
         return;
       }
@@ -664,7 +788,8 @@ export default function LightTableModal({
         }
       }
       if (stageMode === "table" && lightOn && (e.key === "p" || e.key === "P")) {
-        const target = hoveredPhotoRef.current;
+        const hoveredId = hoveredPhotoIdRef.current;
+        const target = hoveredId ? photos.find((p) => p.id === hoveredId) ?? null : null;
         if (target && onTogglePick) {
           e.preventDefault();
           e.stopPropagation();
@@ -674,7 +799,18 @@ export default function LightTableModal({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [stageMode, allCut, cutPhase, lightOn, performOneCut, stowCurrentCut, onTogglePick, onClose]);
+  }, [
+    stageMode,
+    allCut,
+    cutPhase,
+    lightOn,
+    photos,
+    performOneCut,
+    stowCurrentCut,
+    stopAutoCutSafely,
+    onTogglePick,
+    onClose,
+  ]);
 
   const applyLoupeDomPosition = useCallback(
     (clientX: number, clientY: number, rect: ActiveTableLoupe["rect"], zoom: number) => {
@@ -797,15 +933,20 @@ export default function LightTableModal({
       e.preventDefault();
       const r = e.currentTarget.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
+      const imgEl = e.currentTarget.querySelector("img");
+      const isPortraitScan =
+        format === "135" &&
+        Boolean(imgEl && imgEl.naturalHeight > imgEl.naturalWidth * 1.05);
       setActiveLoupe({
         photo,
         src,
         rect: { left: r.left, top: r.top, width: r.width, height: r.height },
         initClientX: e.clientX,
         initClientY: e.clientY,
+        isPortraitScan,
       });
     },
-    [stageMode, lightOn]
+    [stageMode, lightOn, format]
   );
 
   const toggleOnTable = useCallback((photoId: string) => {
@@ -864,8 +1005,13 @@ export default function LightTableModal({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#0A0A0D] text-[#F2F2F5] select-none">
       <style>{`
+        .lt-cut-stage {
+          --lt-frame-w: clamp(210px, 21vw, 300px);
+          --lt-pad-size: clamp(340px, 35vw, 500px);
+          --lt-sep-x: calc((var(--lt-pad-size) - var(--lt-frame-w)) / 2 - 4px);
+        }
         @keyframes ltFilmFeedSlide {
-          from { transform: translate3d(-300px, 0, 0); }
+          from { transform: translate3d(calc(var(--lt-frame-w) * -1), 0, 0); }
           to { transform: translate3d(0, 0, 0); }
         }
         .lt-film-feed {
@@ -895,7 +1041,7 @@ export default function LightTableModal({
                 key={tab.id}
                 type="button"
                 onClick={() => {
-                  setAutoCutting(false);
+                  stopAutoCutSafely();
                   setStageMode(tab.id);
                 }}
                 className={`rounded-md px-3 py-1 font-medium transition ${
@@ -908,6 +1054,21 @@ export default function LightTableModal({
               </button>
             ))}
           </div>
+
+          <select
+            value={previewFilmStock}
+            onChange={(e) => setPreviewFilmStock(e.target.value)}
+            title="切换底片边码样式预览（默认跟随当前项目胶卷）"
+            className="h-7 max-w-[168px] truncate rounded-lg border border-white/[0.09] bg-[#0B0B0E] px-2 text-[11px] text-[#D1D1D6] outline-none transition hover:border-white/[0.2] focus:border-[#E8A849]/60"
+          >
+            {FILM_REBATE_PREVIEW_PRESETS.map((preset) => (
+              <option key={preset.label} value={preset.filmStock} className="bg-[#141418] text-[#F2F2F5]">
+                {preset.filmStock === ""
+                  ? `胶卷：${roll.filmStock || "默认"}`
+                  : preset.label}
+              </option>
+            ))}
+          </select>
 
           <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0B0B0E] p-0.5 text-[11px]">
             {(["135", "120"] as FilmFormat[]).map((f) => (
@@ -954,7 +1115,7 @@ export default function LightTableModal({
           <button
             type="button"
             onClick={() => {
-              setAutoCutting(false);
+              stopAutoCutSafely();
               onClose();
             }}
             title="关闭 (Esc)"
@@ -978,8 +1139,8 @@ export default function LightTableModal({
                   : `待裁切：第 ${currentPhoto?.frameIndex ?? 0} 帧 · 点击片缝上的铡刀或按空格落刃`}
               </div>
 
-              {/* 暗房工作台面：左侧未亮灯长胶卷 → 片缝金属铡刀 → 右侧小巧方形亮灯观片台 */}
-              <div className="relative flex w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0F0F13] px-6 py-8 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              {/* 暗房工作台面：左侧未亮灯长胶卷 → 片缝微刀片 → 右侧方形亮灯观片台 */}
+              <div className="lt-cut-stage relative flex w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0F0F13] px-5 py-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                 {currentPhoto ? (
                   <div className="relative z-10 flex w-full items-center justify-center">
                     {/* 左侧未亮灯的连续长条胶卷（2~3 张相连，推进时整条从左侧同步向右滑进一格） */}
@@ -989,33 +1150,33 @@ export default function LightTableModal({
                         className={`flex shrink-0 items-center ${cutIndex > 0 ? "lt-film-feed" : ""}`}
                       >
                         {nextPhoto3 && (
-                          <div className="w-[300px] shrink-0 opacity-55">
+                          <div style={{ width: "var(--lt-frame-w)" }} className="shrink-0 opacity-55">
                             <FilmFrameStrip
                               photo={nextPhoto3}
                               format={format}
-                              filmLabel={filmLabel}
+                              rebateSpec={rebateSpec}
                               illuminated={false}
                               className="rounded-none border-r-0"
                             />
                           </div>
                         )}
                         {nextPhoto2 && (
-                          <div className="w-[300px] shrink-0 opacity-75">
+                          <div style={{ width: "var(--lt-frame-w)" }} className="shrink-0 opacity-75">
                             <FilmFrameStrip
                               photo={nextPhoto2}
                               format={format}
-                              filmLabel={filmLabel}
+                              rebateSpec={rebateSpec}
                               illuminated={false}
                               className="rounded-none border-x-0"
                             />
                           </div>
                         )}
                         {nextPhoto ? (
-                          <div className="w-[300px] shrink-0 opacity-90">
+                          <div style={{ width: "var(--lt-frame-w)" }} className="shrink-0 opacity-90">
                             <FilmFrameStrip
                               photo={nextPhoto}
                               format={format}
-                              filmLabel={filmLabel}
+                              rebateSpec={rebateSpec}
                               illuminated={false}
                               className="rounded-none border-r-0 border-l-0"
                             />
@@ -1023,33 +1184,35 @@ export default function LightTableModal({
                         ) : (
                           <div
                             style={{
+                              width: "var(--lt-frame-w)",
                               aspectRatio:
                                 format === "120"
                                   ? `${FILM_120_CELL_W_MM} / ${FILM_120_STRIP_H_MM}`
                                   : `${FILM_135_CELL_W_MM} / ${FILM_135_STRIP_H_MM}`,
                             }}
-                            className="flex w-[300px] shrink-0 items-center justify-end border border-r-0 border-white/[0.08] bg-[#111114] pr-5 font-mono text-[10px] tracking-[0.18em] text-[#C9963B]/35 uppercase"
+                            className="flex shrink-0 items-center justify-end border border-r-0 border-white/[0.08] bg-[#111114] pr-5 font-mono text-[10px] tracking-[0.18em] text-[#C9963B]/35 uppercase"
                           >
                             FILM TAIL · END
                           </div>
                         )}
                       </div>
-                      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-24 bg-gradient-to-r from-[#0F0F13] via-[#0F0F13]/85 to-transparent" />
+                      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-20 bg-gradient-to-r from-[#0F0F13] via-[#0F0F13]/85 to-transparent" />
                     </div>
 
-                    {/* 片缝正中：0 占位宽度的极简滚轮式上下滑动切刀（点击或按空格沿片缝上下滑动裁切） */}
-                    <div className="relative z-30 flex h-[500px] w-0 shrink-0 items-center justify-center">
+                    {/* 片缝正中：0 占位宽度的极简滚轮式上下滑动微刀片（覆盖 135 与 120 完整高度） */}
+                    <div
+                      style={{ height: "var(--lt-pad-size)" }}
+                      className="relative z-30 flex w-0 shrink-0 items-center justify-center"
+                    >
                       <button
                         type="button"
                         disabled={allCut}
                         onClick={() => performOneCut(false)}
                         title="点击沿片缝上下滑动裁切（空格键）"
-                        className="group/blade relative flex h-[376px] w-[44px] shrink-0 cursor-pointer flex-col items-center justify-center focus:outline-none disabled:cursor-not-allowed"
+                        className="group/blade relative flex h-[396px] max-h-[86%] w-[44px] shrink-0 cursor-pointer flex-col items-center justify-center focus:outline-none disabled:cursor-not-allowed"
                       >
-                        {/* 极简垂直精密滑轨 */}
                         <div className="pointer-events-none absolute top-3 bottom-3 w-[2px] rounded-full bg-white/[0.14]" />
 
-                        {/* 刀锋划过时的片缝切光 */}
                         <div
                           className={`pointer-events-none absolute top-3 bottom-3 w-[1.5px] rounded-full transition-all duration-150 ${
                             bladeDown
@@ -1058,12 +1221,11 @@ export default function LightTableModal({
                           }`}
                         />
 
-                        {/* 小巧精钢微刀片滑块（上下交替沿片缝划切） */}
                         <div
                           style={{
                             transform: cutterAtBottom
-                              ? "translate3d(0, 152px, 0)"
-                              : "translate3d(0, -152px, 0)",
+                              ? "translate3d(0, 160px, 0)"
+                              : "translate3d(0, -160px, 0)",
                             transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
                           }}
                           className="relative z-10 flex items-center justify-center drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)] transition-transform group-hover/blade:scale-110"
@@ -1086,14 +1248,12 @@ export default function LightTableModal({
                                 <stop offset="100%" stopColor="#484852" />
                               </linearGradient>
                             </defs>
-                            {/* 极简斜刃精钢小刀片 */}
                             <path
                               d="M 5,2 L 15,2 C 16.2,2 17,2.8 17,4 L 17,18 L 10,26 L 3,18 L 3,4 C 3,2.8 3.8,2 5,2 Z"
                               fill="url(#lt-mini-blade)"
                               stroke="rgba(255,255,255,0.45)"
                               strokeWidth="0.9"
                             />
-                            {/* 居中刃锋镜面切线 */}
                             <line
                               x1="10"
                               y1="4"
@@ -1103,16 +1263,17 @@ export default function LightTableModal({
                               strokeWidth="1"
                               opacity="0.8"
                             />
-                            {/* 顶部微型琥珀定位孔 */}
                             <circle cx="10" cy="8" r="1.8" fill="#18181F" stroke="#E8A849" strokeWidth="0.9" />
                           </svg>
                         </div>
                       </button>
                     </div>
 
-                    {/* 右侧大方正实体亮灯观片台：左缘紧贴片缝，未剪时底片紧连左侧长胶卷铺在台面上，剪断后滑至台面居中展示 */}
-                    <div className="relative z-10 flex h-[500px] w-[500px] shrink-0 items-center justify-start rounded-r-2xl rounded-l-[6px] border-2 border-[#2C2C34] bg-[#1C1C22] py-4 pr-4 pl-0 shadow-[0_24px_64px_rgba(0,0,0,0.8)]">
-                      {/* 发光灯箱玻璃内面（纯净无任何文字，仅承托底片） */}
+                    {/* 右侧大方正实体亮灯观片台（响应式，宽屏 500×500，窄屏自适应缩容不挤没左侧胶卷） */}
+                    <div
+                      style={{ width: "var(--lt-pad-size)", height: "var(--lt-pad-size)" }}
+                      className="relative z-10 flex shrink-0 items-center justify-start rounded-r-2xl rounded-l-[6px] border-2 border-[#2C2C34] bg-[#1C1C22] py-4 pr-4 pl-0 shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
+                    >
                       <div
                         style={{
                           backgroundColor: "#F4F4F0",
@@ -1122,7 +1283,6 @@ export default function LightTableModal({
                         className="pointer-events-none absolute inset-y-4 right-4 left-1 rounded-xl border border-white/80"
                       />
 
-                      {/* 当前待剪底片：外层按片缝左缘裁切，新帧登场时从左侧暗区穿过片缝滑上观片台；剪断后滑至正中停顿 */}
                       <div
                         className={`relative z-20 flex h-full w-full items-center justify-start ${
                           cutPhase === "idle" ? "overflow-hidden" : "overflow-visible"
@@ -1130,7 +1290,8 @@ export default function LightTableModal({
                       >
                         <div
                           key={`cur-frame-${currentPhoto.id}`}
-                          className={`w-[300px] shrink-0 ${
+                          style={{ width: "var(--lt-frame-w)" }}
+                          className={`shrink-0 ${
                             cutIndex > 0 && cutPhase === "idle" ? "lt-film-feed" : ""
                           }`}
                         >
@@ -1142,7 +1303,7 @@ export default function LightTableModal({
                             style={
                               cutPhase === "separated"
                                 ? {
-                                    transform: `translate3d(96px, -4px, 0) scale(1.04) rotate(${stageRotation}deg)`,
+                                    transform: `translate3d(var(--lt-sep-x), -4px, 0) scale(1.04) rotate(${stageRotation}deg)`,
                                   }
                                 : cutPhase === "stowing"
                                 ? {
@@ -1162,7 +1323,7 @@ export default function LightTableModal({
                             <FilmFrameStrip
                               photo={currentPhoto}
                               format={format}
-                              filmLabel={filmLabel}
+                              rebateSpec={rebateSpec}
                               illuminated
                               sprocketColor="#F4F4F0"
                               className={
@@ -1264,7 +1425,13 @@ export default function LightTableModal({
                   <button
                     type="button"
                     disabled={allCut}
-                    onClick={() => setAutoCutting((v) => !v)}
+                    onClick={() => {
+                      if (autoCutting) {
+                        stopAutoCutSafely();
+                      } else {
+                        setAutoCutting(true);
+                      }
+                    }}
                     className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11.5px] font-medium transition disabled:opacity-40 ${
                       autoCutting
                         ? "border-[#E8A849]/55 bg-[#E8A849]/16 text-[#E8A849]"
@@ -1332,7 +1499,7 @@ export default function LightTableModal({
                         key={p.id}
                         photo={p}
                         format={format}
-                        filmLabel={filmLabel}
+                        rebateSpec={rebateSpec}
                         compact
                         illuminated={lightOn}
                         brightnessFilter={BRIGHTNESS_LEVELS[brightnessLevel].imageFilter}
@@ -1341,7 +1508,7 @@ export default function LightTableModal({
                         onTogglePick={onTogglePick}
                         onOpenSingle={onOpenSingle}
                         onHoverChange={(hovered) => {
-                          hoveredPhotoRef.current = hovered;
+                          hoveredPhotoIdRef.current = hovered?.id ?? null;
                         }}
                       />
                     ))}
@@ -1450,7 +1617,7 @@ export default function LightTableModal({
           <div className="flex-1 overflow-y-auto p-2.5">
             {cutPhotos.length === 0 ? (
               <div className="flex h-full items-center justify-center px-4 text-center text-[12px] text-[#636366]">
-                点击左侧铡刀裁切后，单张底片会整齐收录到这里
+                点击片缝微刀片裁切后，单张底片会整齐收录到这里
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2">
@@ -1513,15 +1680,15 @@ export default function LightTableModal({
 
       {activeLoupe &&
         (() => {
-          const { photo, src, rect } = activeLoupe;
+          const { photo, src, rect, isPortraitScan } = activeLoupe;
           const edit = parsePhotoEdit(photo.editJson);
           const usingRenderedThumbFallback =
             !photo.previewPath && Boolean(src && src.includes("rendered_thumb"));
           const graded = hasColorEdits(edit) && !usingRenderedThumbFallback;
           const filterId = `lt-loupe-grade-${photo.id}`;
           const clipId = `lt-bridge-loupe-clip-${photo.id}`;
-          const imgW = rect.width * loupeZoom;
-          const imgH = rect.height * loupeZoom;
+          const imgW = (isPortraitScan ? rect.height : rect.width) * loupeZoom;
+          const imgH = (isPortraitScan ? rect.width : rect.height) * loupeZoom;
           const half = BRIDGE_LOUPE_SIZE / 2;
           const combinedFilter = [
             graded ? `url(#${filterId})` : "",
@@ -1592,9 +1759,9 @@ export default function LightTableModal({
                       maxWidth: "none",
                       maxHeight: "none",
                       objectFit: "cover",
-                      transform: `translate(-50%, -50%) scale(${
-                        edit.flipH ? -1 : 1
-                      }, ${edit.flipV ? -1 : 1})`,
+                      transform: `translate(-50%, -50%) ${
+                        isPortraitScan ? "rotate(-90deg) " : ""
+                      }scale(${edit.flipH ? -1 : 1}, ${edit.flipV ? -1 : 1})`,
                       filter: combinedFilter || undefined,
                     }}
                   />

@@ -2122,6 +2122,8 @@ struct ContactSheetRequest {
     show_leader_and_canister: bool,
     #[serde(default = "default_badge_hex_cs")]
     film_badge_hex: String,
+    #[serde(default)]
+    rebate_spec: Option<watermark::FilmRebatePayload>,
 }
 
 fn default_keep_film_ori() -> bool {
@@ -2269,6 +2271,7 @@ async fn export_contact_sheet(
             keep_film_orientation: request.keep_film_orientation,
             show_leader_and_canister: request.show_leader_and_canister,
             film_badge_hex: request.film_badge_hex,
+            rebate_spec: request.rebate_spec,
         };
         render_contact_sheet(jobs, meta, opts)
     })

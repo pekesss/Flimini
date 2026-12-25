@@ -53,6 +53,163 @@ fn fonts() -> &'static FontPack {
     })
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilmRebatePayload {
+    #[serde(default = "default_rebate_bg")]
+    pub rebate_bg_hex: String,
+    #[serde(default = "default_rebate_text")]
+    pub text_color_hex: String,
+    #[serde(default = "default_rebate_opacity")]
+    pub text_opacity: f32,
+    #[serde(default)]
+    pub top_text: String,
+    #[serde(default)]
+    pub emulsion_code: String,
+    #[serde(default)]
+    pub blank_rebate: bool,
+    #[serde(default = "default_frame_style")]
+    pub frame_style: String,
+    #[serde(default)]
+    pub pointer_symbol: String,
+    #[serde(default)]
+    pub has_dx_barcode: bool,
+    #[serde(default)]
+    pub has_keykode_bar: bool,
+    #[serde(default = "default_stripe_preset")]
+    pub stripe_preset: String,
+}
+
+fn default_rebate_bg() -> String {
+    "#12100E".to_string()
+}
+
+fn default_rebate_text() -> String {
+    "#F0AF48".to_string()
+}
+
+fn default_rebate_opacity() -> f32 {
+    0.95
+}
+
+fn default_frame_style() -> String {
+    "standard_a".to_string()
+}
+
+fn default_stripe_preset() -> String {
+    "none".to_string()
+}
+
+impl Default for FilmRebatePayload {
+    fn default() -> Self {
+        Self {
+            rebate_bg_hex: default_rebate_bg(),
+            text_color_hex: default_rebate_text(),
+            text_opacity: default_rebate_opacity(),
+            top_text: String::new(),
+            emulsion_code: String::new(),
+            blank_rebate: false,
+            frame_style: default_frame_style(),
+            pointer_symbol: String::new(),
+            has_dx_barcode: false,
+            has_keykode_bar: false,
+            stripe_preset: default_stripe_preset(),
+        }
+    }
+}
+
+pub fn blend_rgb(fg: Rgb<u8>, bg: Rgb<u8>, alpha: f32) -> Rgb<u8> {
+    let a = alpha.clamp(0.0, 1.0);
+    let r = (fg[0] as f32 * a + bg[0] as f32 * (1.0 - a)).round() as u8;
+    let g = (fg[1] as f32 * a + bg[1] as f32 * (1.0 - a)).round() as u8;
+    let b = (fg[2] as f32 * a + bg[2] as f32 * (1.0 - a)).round() as u8;
+    Rgb([r, g, b])
+}
+
+pub fn draw_dashed_hline(
+    canvas: &mut RgbImage,
+    x0: i32,
+    x1: i32,
+    y: i32,
+    h: i32,
+    dash_w: i32,
+    gap_w: i32,
+    color: Rgb<u8>,
+) {
+    let step = (dash_w + gap_w).max(2);
+    let mut x = x0;
+    while x < x1 {
+        let w = dash_w.min(x1 - x);
+        fill_rect(canvas, x, y, w, h.max(1), color);
+        x += step;
+    }
+}
+
+pub fn draw_dx_barcode_strip(
+    canvas: &mut RgbImage,
+    x0: i32,
+    width: i32,
+    y: i32,
+    h: i32,
+    color: Rgb<u8>,
+) {
+    let bar_h = h.max(2);
+    let unit = ((width as f32) / 96.0).max(1.5);
+    let pattern: [f32; 7] = [3.5, 1.0, 2.0, 1.0, 2.8, 1.4, 2.2];
+    for seg in 0..2 {
+        let mut cx = if seg == 0 {
+            x0 as f32
+        } else {
+            (x0 + width) as f32 - unit * 22.0
+        };
+        for &w_mul in &pattern {
+            let bw = (w_mul * unit).round().max(1.0) as i32;
+            fill_rect(canvas, cx.round() as i32, y, bw, bar_h, color);
+            cx += (w_mul + 1.1) * unit;
+        }
+    }
+}
+
+pub fn format_rebate_frame_labels(
+    spec: &FilmRebatePayload,
+    frame_index: i64,
+) -> (String, String) {
+    if spec.blank_rebate || spec.frame_style == "none" {
+        return (String::new(), String::new());
+    }
+    let idx = frame_index.max(1) as usize;
+    match spec.frame_style.as_str() {
+        "keykode" => {
+            let foot = format!("{:04}", 1400 + idx * 2);
+            let primary = if spec.pointer_symbol.is_empty() {
+                format!("KJ {}", foot)
+            } else {
+                format!("{} KJ {}", spec.pointer_symbol, foot)
+            };
+            let secondary = format!("+{:02}", (idx * 4) % 16);
+            (primary, secondary)
+        }
+        "seq_120" => {
+            let num = ((idx.saturating_sub(1)) % 19) + 1;
+            let primary = if spec.pointer_symbol.is_empty() {
+                format!("{}", num)
+            } else {
+                format!("{} {}", spec.pointer_symbol, num)
+            };
+            (primary, spec.emulsion_code.clone())
+        }
+        _ => {
+            let primary = if spec.pointer_symbol.is_empty() {
+                format!("{}", idx)
+            } else {
+                format!("{} {}", spec.pointer_symbol, idx)
+            };
+            let secondary = format!("{}A", idx);
+            (primary, secondary)
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WatermarkConfig {
@@ -76,6 +233,8 @@ pub struct WatermarkConfig {
     pub custom_emblem_path: Option<String>,
     #[serde(default = "default_true")]
     pub emblem_auto_invert: bool,
+    #[serde(default)]
+    pub rebate_spec: Option<FilmRebatePayload>,
 }
 
 fn default_wm_style() -> String {
@@ -103,6 +262,7 @@ impl Default for WatermarkConfig {
             custom_note: String::new(),
             custom_emblem_path: None,
             emblem_auto_invert: true,
+            rebate_spec: None,
         }
     }
 }
@@ -318,7 +478,7 @@ pub fn fill_rounded_rect_aa(
     }
 }
 
-fn fill_rect(canvas: &mut RgbImage, x: i32, y: i32, w: i32, h: i32, color: Rgb<u8>) {
+pub fn fill_rect(canvas: &mut RgbImage, x: i32, y: i32, w: i32, h: i32, color: Rgb<u8>) {
     if w <= 0 || h <= 0 {
         return;
     }
@@ -842,8 +1002,23 @@ pub fn apply_frame_and_watermark(
             );
         }
         "sprocket_135" => {
-            let amber = Rgb([229, 169, 59]);
-            let amber_dim = Rgb([178, 134, 56]);
+            let bg_rgb = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| parse_hex_rgb(&s.rebate_bg_hex))
+                .unwrap_or(Rgb([18, 16, 14]));
+            let text_raw = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| parse_hex_rgb(&s.text_color_hex))
+                .unwrap_or(Rgb([240, 175, 72]));
+            let text_opacity = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| s.text_opacity)
+                .unwrap_or(0.95);
+            let text_rgb = blend_rgb(text_raw, bg_rgb, text_opacity);
+            let text_dim = blend_rgb(text_raw, bg_rgb, text_opacity * 0.78);
             let hole_bg = Rgb([238, 236, 230]);
             let band_h = oy as f32;
             let mm = (pw as f32) / 36.0;
@@ -856,6 +1031,65 @@ pub fn apply_frame_and_watermark(
             let top_hole_y = edge_px;
             let bot_hole_y = (canvas_h as f32) - edge_px - hole_h;
 
+            if let Some(spec) = wm.rebate_spec.as_ref() {
+                let line_h = (mm * 0.22).round().max(2.0) as i32;
+                let dash_w = (mm * 1.4).round().max(6.0) as i32;
+                let gap_w = (mm * 1.0).round().max(4.0) as i32;
+                if spec.stripe_preset == "fuji_superia_400" {
+                    let red = Rgb([201, 59, 48]);
+                    let green = Rgb([52, 168, 83]);
+                    let top_y = (edge_px * 0.22).round() as i32;
+                    fill_rect(&mut canvas, 0, top_y, canvas_w as i32, line_h, red);
+                    draw_dashed_hline(
+                        &mut canvas,
+                        0,
+                        canvas_w as i32,
+                        top_y + line_h + 1,
+                        line_h,
+                        dash_w,
+                        gap_w,
+                        green,
+                    );
+                    let bot_y = (canvas_h as f32 - edge_px * 0.65).round() as i32;
+                    fill_rect(&mut canvas, 0, bot_y, canvas_w as i32, line_h, red);
+                    draw_dashed_hline(
+                        &mut canvas,
+                        0,
+                        canvas_w as i32,
+                        bot_y + line_h + 1,
+                        line_h,
+                        dash_w,
+                        gap_w,
+                        green,
+                    );
+                } else if spec.stripe_preset == "fuji_c200" {
+                    let green = Rgb([52, 168, 83]);
+                    let red = Rgb([217, 69, 58]);
+                    let bot_y = (canvas_h as f32 - edge_px * 0.85).round() as i32;
+                    fill_rect(&mut canvas, 0, bot_y, canvas_w as i32, line_h, green);
+                    draw_dashed_hline(
+                        &mut canvas,
+                        0,
+                        canvas_w as i32,
+                        bot_y + line_h + 1,
+                        line_h,
+                        dash_w,
+                        gap_w,
+                        red,
+                    );
+                    draw_dashed_hline(
+                        &mut canvas,
+                        0,
+                        canvas_w as i32,
+                        bot_y + (line_h + 1) * 2,
+                        line_h,
+                        dash_w,
+                        gap_w,
+                        red,
+                    );
+                }
+            }
+
             for i in 0..=8usize {
                 let hx = start_x + i as f32 * adj_pitch;
                 fill_rounded_rect_aa(&mut canvas, hx, top_hole_y, hole_w, hole_h, hole_r, hole_bg);
@@ -863,113 +1097,195 @@ pub fn apply_frame_and_watermark(
             }
 
             let inner_track = (band_h - edge_px - hole_h).max(10.0);
-            let code_sz = (inner_track * 0.68).clamp(11.0, 52.0);
+            let code_sz = (inner_track * 0.66).clamp(11.0, 50.0);
             let top_text_y = top_hole_y + hole_h + inner_track * 0.72;
             let bot_text_y = (oy + ph) as f32 + inner_track * 0.72;
 
-            let top_left = if !film_text.is_empty() {
-                format!("{:02}A   {}", frame_index, film_text.to_uppercase())
-            } else {
-                format!("{:02}A", frame_index)
-            };
-            draw_text(
-                &mut canvas,
-                &f.mono,
-                &top_left,
-                ox as f32 + code_sz * 0.3,
-                top_text_y,
-                code_sz,
-                code_sz * 0.15,
-                amber,
-            );
+            let is_blank = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| s.blank_rebate)
+                .unwrap_or(false);
 
-            let top_right = format!("▶ {:02}", frame_index);
-            let tr_w = measure_text(&f.mono, &top_right, code_sz, code_sz * 0.14);
-            draw_text(
-                &mut canvas,
-                &f.mono,
-                &top_right,
-                (ox + pw) as f32 - tr_w - code_sz * 0.3,
-                top_text_y,
-                code_sz,
-                code_sz * 0.14,
-                amber_dim,
-            );
+            if !is_blank {
+                let (top_left, top_right, bot_left, bot_right) =
+                    if let Some(spec) = wm.rebate_spec.as_ref() {
+                        let (primary, secondary) = format_rebate_frame_labels(spec, frame_index);
+                        (
+                            spec.top_text.clone(),
+                            spec.emulsion_code.clone(),
+                            primary,
+                            secondary,
+                        )
+                    } else {
+                        (
+                            film_text.to_uppercase(),
+                            String::new(),
+                            format!("{}", frame_index),
+                            format!("{}A", frame_index),
+                        )
+                    };
 
-            let bot_left = format!("{:02}", frame_index);
-            draw_text(
-                &mut canvas,
-                &f.mono,
-                &bot_left,
-                ox as f32 + code_sz * 0.3,
-                bot_text_y,
-                code_sz * 0.88,
-                code_sz * 0.14,
-                amber_dim,
-            );
+                if !top_left.is_empty() {
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &top_left,
+                        ox as f32 + code_sz * 0.3,
+                        top_text_y,
+                        code_sz,
+                        code_sz * 0.14,
+                        text_rgb,
+                    );
+                }
+                if !top_right.is_empty() {
+                    let tr_w = measure_text(&f.mono, &top_right, code_sz, code_sz * 0.13);
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &top_right,
+                        (ox + pw) as f32 - tr_w - code_sz * 0.3,
+                        top_text_y,
+                        code_sz,
+                        code_sz * 0.13,
+                        text_dim,
+                    );
+                }
+                if !bot_left.is_empty() {
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &bot_left,
+                        ox as f32 + code_sz * 0.3,
+                        bot_text_y,
+                        code_sz * 0.9,
+                        code_sz * 0.13,
+                        text_rgb,
+                    );
+                }
+                if !bot_right.is_empty() {
+                    let br_w = measure_text(&f.mono, &bot_right, code_sz * 0.9, code_sz * 0.13);
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &bot_right,
+                        (ox + pw) as f32 - br_w - code_sz * 0.3,
+                        bot_text_y,
+                        code_sz * 0.9,
+                        code_sz * 0.13,
+                        text_rgb,
+                    );
+                }
+            }
 
-            let bot_right = format!("{:02}A", frame_index);
-            let br_w = measure_text(&f.mono, &bot_right, code_sz * 0.88, code_sz * 0.14);
-            draw_text(
-                &mut canvas,
-                &f.mono,
-                &bot_right,
-                (ox + pw) as f32 - br_w - code_sz * 0.3,
-                bot_text_y,
-                code_sz * 0.88,
-                code_sz * 0.14,
-                amber_dim,
-            );
+            if let Some(spec) = wm.rebate_spec.as_ref() {
+                if (spec.has_dx_barcode || spec.has_keykode_bar) && spec.stripe_preset == "none" {
+                    let bar_h = (edge_px * 0.42).round().max(2.0) as i32;
+                    let bar_y = (bot_hole_y + hole_h + (edge_px - bar_h as f32) * 0.5).round() as i32;
+                    let dx_col = blend_rgb(text_raw, bg_rgb, text_opacity * 0.72);
+                    draw_dx_barcode_strip(&mut canvas, ox as i32, pw as i32, bar_y, bar_h, dx_col);
+                }
+            }
         }
         "rebate_120" => {
-            let amber = Rgb([229, 169, 59]);
-            let amber_dim = Rgb([176, 134, 56]);
+            let bg_rgb = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| parse_hex_rgb(&s.rebate_bg_hex))
+                .unwrap_or(Rgb([18, 16, 14]));
+            let text_raw = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| parse_hex_rgb(&s.text_color_hex))
+                .unwrap_or(Rgb([240, 175, 72]));
+            let text_opacity = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| s.text_opacity)
+                .unwrap_or(0.95);
+            let text_rgb = blend_rgb(text_raw, bg_rgb, text_opacity);
+            let text_dim = blend_rgb(text_raw, bg_rgb, text_opacity * 0.8);
             let band_h = oy as f32;
             let code_sz = (band_h * 0.34).clamp(11.0, 52.0);
             let top_text_y = band_h * 0.62;
             let bot_text_y = (oy + ph) as f32 + band_h * 0.62;
 
-            let top_left = if !film_text.is_empty() {
-                format!("{:02}   {}", frame_index, film_text.to_uppercase())
-            } else {
-                format!("{:02}   120 FILM", frame_index)
-            };
-            draw_text(
-                &mut canvas,
-                &f.mono,
-                &top_left,
-                ox as f32 + code_sz * 0.35,
-                top_text_y,
-                code_sz,
-                code_sz * 0.16,
-                amber,
-            );
+            let is_blank = wm
+                .rebate_spec
+                .as_ref()
+                .map(|s| s.blank_rebate)
+                .unwrap_or(false);
 
-            let top_right = format!("120  ·  ▶ {:02}", frame_index);
-            let tr_w = measure_text(&f.mono, &top_right, code_sz * 0.92, code_sz * 0.14);
-            draw_text(
-                &mut canvas,
-                &f.mono,
-                &top_right,
-                (ox + pw) as f32 - tr_w - code_sz * 0.35,
-                top_text_y,
-                code_sz * 0.92,
-                code_sz * 0.14,
-                amber_dim,
-            );
+            if !is_blank {
+                let (top_left, top_right, bot_left, bot_right) =
+                    if let Some(spec) = wm.rebate_spec.as_ref() {
+                        let (primary, secondary) = format_rebate_frame_labels(spec, frame_index);
+                        (
+                            spec.top_text.clone(),
+                            secondary.clone(),
+                            primary,
+                            secondary,
+                        )
+                    } else {
+                        (
+                            film_text.to_uppercase(),
+                            String::new(),
+                            format!("{}", frame_index),
+                            String::new(),
+                        )
+                    };
 
-            let bot_center = format!("—   {:02}   —", frame_index);
-            let bc_w = measure_text(&f.mono, &bot_center, code_sz * 0.92, code_sz * 0.18);
-            draw_text(
-                &mut canvas,
-                &f.mono,
-                &bot_center,
-                ox as f32 + (pw as f32 - bc_w) * 0.5,
-                bot_text_y,
-                code_sz * 0.92,
-                code_sz * 0.18,
-                amber_dim,
-            );
+                if !top_left.is_empty() {
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &top_left,
+                        ox as f32 + code_sz * 0.35,
+                        top_text_y,
+                        code_sz,
+                        code_sz * 0.15,
+                        text_rgb,
+                    );
+                }
+                if !top_right.is_empty() {
+                    let tr_w = measure_text(&f.mono, &top_right, code_sz * 0.92, code_sz * 0.14);
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &top_right,
+                        (ox + pw) as f32 - tr_w - code_sz * 0.35,
+                        top_text_y,
+                        code_sz * 0.92,
+                        code_sz * 0.14,
+                        text_dim,
+                    );
+                }
+                if !bot_left.is_empty() {
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &bot_left,
+                        ox as f32 + code_sz * 0.35,
+                        bot_text_y,
+                        code_sz * 0.92,
+                        code_sz * 0.16,
+                        text_rgb,
+                    );
+                }
+                if !bot_right.is_empty() {
+                    let br_w = measure_text(&f.mono, &bot_right, code_sz * 0.9, code_sz * 0.14);
+                    draw_text(
+                        &mut canvas,
+                        &f.mono,
+                        &bot_right,
+                        (ox + pw) as f32 - br_w - code_sz * 0.35,
+                        bot_text_y,
+                        code_sz * 0.9,
+                        code_sz * 0.14,
+                        text_dim,
+                    );
+                }
+            }
         }
         "editorial" => {
             let title_sz = (scale_ref * 0.022).clamp(13.0, 80.0);

@@ -1,6 +1,10 @@
 # Flimini
 
-**Flimini** 是一款专为胶片摄影师打造的**轻量化电子档管理、极速选片与出片桌面工具**（第一阶段聚焦桌面客户端，后续再拓展移动端 App 或小程序）。
+**Flimini** 是一款专为胶片摄影师打造的**轻量化电子档管理、暗房观片台、极速选片与出片桌面工具**（100% 本地离线运行、原片绝对只读）。
+
+> ### ⬇️ 立即下载体验（Windows v0.1.0 公测版）
+> - **直接下载安装程序**：前往 [Releases 最新版本](https://github.com/pekesss/Flimini/releases/latest) 下载 `Flimini_0.1.0_x64-setup.exe`（中文安装向导、免管理员权限、零注册、纯离线）
+> - **问题反馈与功能建议**：欢迎在 [Issues](https://github.com/pekesss/Flimini/issues) 提交 Bug、想要的 135/120 胶卷边码型号或新功能需求
 
 ---
 

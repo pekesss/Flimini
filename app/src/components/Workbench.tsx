@@ -35,6 +35,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Scissors,
   SlidersHorizontal,
   Star,
   X,
@@ -51,6 +52,7 @@ import CollectionPickerModal from "./CollectionPickerModal";
 import SlideshowOverlay from "./SlideshowOverlay";
 import ContactSheetExportModal from "./ContactSheetExportModal";
 import PaperLayoutModal from "./PaperLayoutModal";
+import LightTableModal from "./LightTableModal";
 import EditRollModal from "./EditRollModal";
 import QuickSortModal from "./QuickSortModal";
 import { PaletteCommand } from "./CommandPalette";
@@ -246,6 +248,7 @@ export default function Workbench({
   const [showQuickSort, setShowQuickSort] = useState(false);
   const [showContactExport, setShowContactExport] = useState(false);
   const [showPaperLayout, setShowPaperLayout] = useState(false);
+  const [showLightTable, setShowLightTable] = useState(false);
   const [showEditRoll, setShowEditRoll] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -1569,6 +1572,7 @@ export default function Workbench({
         showQuickSort ||
         showContactExport ||
         showPaperLayout ||
+        showLightTable ||
         showEditRoll ||
         collectionPickerIds
       ) {
@@ -1578,6 +1582,7 @@ export default function Workbench({
           setShowQuickSort(false);
           setShowContactExport(false);
           setShowPaperLayout(false);
+          setShowLightTable(false);
           setShowEditRoll(false);
           setCollectionPickerIds(null);
         }
@@ -2061,6 +2066,7 @@ export default function Workbench({
     showQuickSort,
     showContactExport,
     showPaperLayout,
+    showLightTable,
     showEditRoll,
     collectionPickerIds,
     slideshowOpen,
@@ -2402,6 +2408,15 @@ export default function Workbench({
         label: "页面排版",
         keywords: "a4 paper layout print zine",
         run: () => setShowPaperLayout(true),
+      },
+      {
+        id: "wb-light-table",
+        group: "创作",
+        label: "灯箱剪片",
+        keywords: "light table cutter film 剪片 灯箱 观片台",
+        run: () => {
+          if (filteredPhotos.length > 0) setShowLightTable(true);
+        },
       },
       {
         id: "wb-slideshow",
@@ -3183,6 +3198,15 @@ export default function Workbench({
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#30D158]" strokeWidth={1.6} />
               <span className="truncate">页面排版</span>
+            </button>
+            <button
+              type="button"
+              disabled={filteredPhotos.length === 0}
+              onClick={() => setShowLightTable(true)}
+              className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left text-[11.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--hover-bg)] disabled:opacity-40"
+            >
+              <Scissors className="h-3.5 w-3.5 shrink-0 text-[#F0B45A]" strokeWidth={1.6} />
+              <span className="truncate">灯箱剪片</span>
             </button>
           </div>
         </aside>
@@ -4740,6 +4764,28 @@ export default function Workbench({
           photos={selectedIds.size > 0 ? photos.filter((p) => selectedIds.has(p.id)) : filteredPhotos}
           libraryRoot={libraryRoot}
           onClose={() => setShowPaperLayout(false)}
+        />
+      )}
+
+      {showLightTable && (
+        <LightTableModal
+          roll={roll}
+          photos={filteredPhotos}
+          onClose={() => setShowLightTable(false)}
+          onTogglePick={(photo) => {
+            applyPhotoPatch(
+              photo,
+              { pickStatus: photo.pickStatus === "picked" ? "unflagged" : "picked" },
+              true
+            );
+          }}
+          onOpenSingle={(photo) => {
+            setShowLightTable(false);
+            setGridMode(false);
+            setCompareMode(false);
+            setSplitCompare("off");
+            setActiveId(photo.id);
+          }}
         />
       )}
 

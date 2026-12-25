@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.flimini.app",
   "build": {
-    "beforeDevCommand": "pnpm --dir ../app dev",
+    "beforeDevCommand": "pnpm --dir app dev",
     "devUrl": "http://127.0.0.1:15173",
-    "beforeBuildCommand": "pnpm --dir ../app build",
+    "beforeBuildCommand": "pnpm --dir app build",
     "frontendDist": "../app/dist"
   },
   "app": {

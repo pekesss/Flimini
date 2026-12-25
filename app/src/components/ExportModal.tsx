@@ -129,22 +129,36 @@ function safeFolderSegment(raw: string): string {
 }
 
 function getPaperTokens(hex: string) {
-  const clean = hex.toLowerCase();
-  if (clean === "#121212" || clean === "#141416") {
+  const clean = hex.trim().toLowerCase();
+  const m = /^#([0-9a-f]{6})$/.exec(clean);
+  if (m) {
+    const r = parseInt(m[1].slice(0, 2), 16);
+    const g = parseInt(m[1].slice(2, 4), 16);
+    const b = parseInt(m[1].slice(4, 6), 16);
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (lum < 90) {
+      return {
+        bg: `#${m[1]}`,
+        primary: "#F2F0EC",
+        secondary: "#A09D97",
+        muted: "#73706B",
+        isDark: true,
+      };
+    }
+    if (r > 240 && b < 245 && r > b) {
+      return {
+        bg: `#${m[1]}`,
+        primary: "#262320",
+        secondary: "#6E6860",
+        muted: "#8A837A",
+        isDark: false,
+      };
+    }
     return {
-      bg: "#121212",
-      primary: "#F2F0EC",
-      secondary: "#A09D97",
-      muted: "#73706B",
-      isDark: true,
-    };
-  }
-  if (clean === "#f7f4ee" || clean === "#f6f3ec") {
-    return {
-      bg: "#F7F4EE",
-      primary: "#262320",
-      secondary: "#6E6860",
-      muted: "#8A837A",
+      bg: `#${m[1]}`,
+      primary: "#1A1A1A",
+      secondary: "#666666",
+      muted: "#8C8C8C",
       isDark: false,
     };
   }
